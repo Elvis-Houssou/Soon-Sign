@@ -1,0 +1,96 @@
+import base64
+import html as _html
+import logging
+import re
+from dataclasses import dataclass, field
+
+import httpx
+from fastapi import Request
+
+from app.models import Tenant
+
+log = logging.getLogger(__name__)
+
+_LINK = re.compile(r"/(?:invitation|s|reinitialiser)/([A-Za-z0-9_-]+)")
+_OTP = re.compile(r"\b\d{6}\b")
+
+# Body of each template; ctx values are HTML-escaped before formatting.
+TEMPLATES = {
+    "invitation": (
+        "<p>Bonjour {full_name},</p>"
+        "<p>Vous êtes invité(e) à rejoindre l'espace {app_name}.</p>"
+        '<p><a href="{link}">Créer mon mot de passe</a></p>'
+        "<p>Ce lien est valable 7 jours.</p>"
+    ),
+    "reinitialisation": (
+        "<p>Bonjour {full_name},</p>"
+        "<p>Vous avez demandé à réinitialiser votre mot de passe {app_name}.</p>"
+        '<p><a href="{link}">Choisir un nouveau mot de passe</a></p>'
+        "<p>Ce lien est valable 1 heure. Si vous n'êtes pas à l'origine de cette demande, ignorez cet email.</p>"
+    ),
+}
+
+
+def render(template: str, *, tenant: Tenant, **ctx) -> str:
+    esc = {k: _html.escape(str(v)) for k, v in ctx.items()}
+    app_name = _html.escape(tenant.app_name)
+    body = TEMPLATES[template].format(app_name=app_name, **esc)
+    footer = "" if tenant.plan == "enterprise" else '<p style="color:#888;font-size:12px">avec Soon Sign</p>'
+    return (
+        '<div style="font-family:Arial,sans-serif;max-width:560px;margin:auto">'
+        f'<div style="background:{_html.escape(tenant.color)};color:#fff;padding:16px;font-size:18px">{app_name}</div>'
+        f'<div style="padding:16px">{body}</div>{footer}</div>'
+    )
+
+
+@dataclass
+class OutboxMessage:
+    to: str
+    subject: str
+    html: str
+    attachments: list[tuple[str, bytes]] = field(default_factory=list)
+
+    @property
+    def link_token(self) -> str | None:
+        m = _LINK.search(self.html)
+        return m and m.group(1)
+
+    @property
+    def otp_code(self) -> str | None:
+        m = _OTP.search(self.html)
+        return m and m.group(0)
+
+
+class Mailer:
+    async def send(self, to: str, subject: str, html: str, tenant: Tenant,
+                   attachments: list[tuple[str, bytes]] = []) -> None:  # noqa: B006 (never mutated)
+        raise NotImplementedError
+
+
+class ConsoleMailer(Mailer):
+    def __init__(self) -> None:
+        self.outbox: list[OutboxMessage] = []
+
+    async def send(self, to, subject, html, tenant, attachments=[]):  # noqa: B006
+        self.outbox.append(OutboxMessage(to, subject, html, list(attachments)))
+        log.info("Email pour %s : %s\n%s", to, subject, html)
+
+
+class ResendMailer(Mailer):
+    def __init__(self, api_key: str, platform_domain: str) -> None:
+        self.api_key, self.platform_domain = api_key, platform_domain
+
+    async def send(self, to, subject, html, tenant, attachments=[]):  # noqa: B006
+        payload = {
+            "from": f"{tenant.app_name} <noreply@{self.platform_domain}>", "to": [to], "subject": subject,
+            "html": html,
+            "attachments": [{"filename": n, "content": base64.b64encode(b).decode()} for n, b in attachments],
+        }
+        async with httpx.AsyncClient(timeout=20) as client:
+            r = await client.post("https://api.resend.com/emails", json=payload,
+                                  headers={"Authorization": f"Bearer {self.api_key}"})
+            r.raise_for_status()
+
+
+def get_mailer(request: Request) -> Mailer:
+    return request.app.state.mailer

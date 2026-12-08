@@ -9,6 +9,7 @@ _DB = "postgresql+asyncpg://{}@localhost:5434/soonsign"
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_prefix="SS_", env_file=".env", extra="ignore")
 
+    env: Literal["dev", "test", "prod"] = "dev"
     database_url: str = _DB.format("soonsign_app:soonsign_app")
     console_database_url: str = _DB.format("soonsign_console:soonsign_console")
     migrations_database_url: str = _DB.format("owner:owner")

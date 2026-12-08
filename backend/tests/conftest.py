@@ -17,6 +17,7 @@ from app import clock, db
 from app.config import Settings
 from app.main import create_app
 from app.models import Document, DocumentVersion, Tenant, User
+from app.security import hash_password
 
 TEST_DB = "soonsign_test"
 
@@ -119,6 +120,61 @@ def app(settings):
 async def client(app):
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as c:
         yield c
+
+
+@pytest.fixture
+def outbox(app):
+    """Messages kept by the ConsoleMailer of this test's app (fresh app per test, so empty at start)."""
+    return app.state.mailer.outbox
+
+
+@pytest.fixture
+async def tenant_client(app, make_tenant):
+    """tenant_client(slug, **tenant_overrides): https client on slug.soonsign.ci (https so the Secure cookie is sent back)."""
+    clients = []
+
+    async def make(slug: str, **overrides) -> httpx.AsyncClient:
+        c = httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url=f"https://{slug}.soonsign.ci")
+        c.tenant = await make_tenant(slug, **overrides)
+        clients.append(c)
+        return c
+
+    yield make
+    for c in clients:
+        await c.aclose()
+
+
+@pytest.fixture
+def make_user(console_session):
+    async def make(tenant: Tenant, email: str, password: str | None, role: str = "member",
+                   full_name: str = "Collaborateur Test") -> User:
+        user = User(tenant_id=tenant.id, email=email, full_name=full_name, role=role,
+                    password_hash=hash_password(password) if password else None)
+        async with console_session() as s:
+            s.add(user)
+        return user
+
+    return make
+
+
+async def _login(tenant_client, make_user, slug: str, role: str) -> httpx.AsyncClient:
+    c = await tenant_client(slug)
+    email, password = f"{role}@{slug}.ci", "motdepasse-test"
+    c.user = await make_user(c.tenant, email, password, role=role)
+    r = await c.post("/api/auth/login", json={"email": email, "password": password})
+    assert r.status_code == 204, r.text
+    return c
+
+
+@pytest.fixture
+def admin_login(tenant_client, make_user):
+    """admin_login(slug): creates the tenant and an admin, returns a logged-in client (.tenant, .user)."""
+    return lambda slug: _login(tenant_client, make_user, slug, "admin")
+
+
+@pytest.fixture
+def member_login(tenant_client, make_user):
+    return lambda slug: _login(tenant_client, make_user, slug, "member")
 
 
 class FrozenTime:

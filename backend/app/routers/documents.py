@@ -1,7 +1,7 @@
 import re
 from datetime import UTC, date, datetime, time
 from typing import Annotated, Literal
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, HTTPException, Request, UploadFile
 from fastapi.concurrency import run_in_threadpool
@@ -14,7 +14,7 @@ from app.mailer import Mailer, get_mailer, render
 from app.models import Document, DocumentVersion, Event, Folder, Signer, Tenant, User
 from app.refs import next_ref
 from app.routers.auth import _link, _send_quietly
-from app.security import current_user, new_link_token
+from app.security import current_user, hash_token, signer_link_token
 from app.services import convert
 from app.storage import Storage, get_storage, version_key
 from app.tenancy import current_tenant, tenant_db
@@ -71,7 +71,7 @@ async def create_document(
         DocumentVersion(tenant_id=doc.tenant_id, document_id=doc.id, seq=1, kind="original", storage_key=key,
                         sha256=sha, page_count=pages, label=label),
         Event(tenant_id=doc.tenant_id, document_id=doc.id, type="created", data={"user_id": str(user.id)},
-              ip=request.client.host if request.client else None, user_agent=request.headers.get("user-agent")),
+              **_audit(request)),
     ])
     await session.flush()
     return {"id": str(doc.id), "ref": doc.ref, "title": doc.title, "status": doc.status, "page_count": pages}
@@ -156,9 +156,18 @@ async def _locked_doc(session: AsyncSession, document_id: UUID) -> Document:
     return doc
 
 
-def _invite(request: Request, tenant: Tenant, sender: User, doc: Document, signer: Signer, token: str) -> Mail:
+def _sign_url(request: Request, tenant: Tenant, signer: Signer) -> str:
+    settings = request.app.state.settings
+    return _link(settings, tenant, "s", signer_link_token(signer.id, settings))
+
+
+def _audit(request: Request) -> dict:
+    return {"ip": request.client.host if request.client else None, "user_agent": request.headers.get("user-agent")}
+
+
+def _invite(request: Request, tenant: Tenant, sender: User, doc: Document, signer: Signer) -> Mail:
     html = render("invite", tenant=tenant, full_name=signer.full_name, sender=sender.full_name, title=doc.title,
-                  message=doc.message, link=_link(request.app.state.settings, tenant, "s", token))
+                  message=doc.message, link=_sign_url(request, tenant, signer))
     return signer.email, f"{tenant.app_name} : {sender.full_name} vous invite à signer « {doc.title} »", html
 
 
@@ -232,27 +241,28 @@ async def send_document(
 
     signers, mails, notify_next = [], [], True
     for position, s in enumerate(body.signers, 1):
-        token, token_hash = new_link_token()  # cc rows need a hash too (NOT NULL UNIQUE); their token is never sent
+        signer_id = uuid4()  # chosen here: the link token derives from it
+        # cc rows need a hash too (NOT NULL UNIQUE); their link is never sent
+        token_hash = hash_token(signer_link_token(signer_id, request.app.state.settings))
         notify = s.role == "signer" and notify_next
         notify_next = notify_next and not (notify and body.sequential)
         f = s.field
-        signer = Signer(tenant_id=doc.tenant_id, document_id=doc.id, position=position, full_name=s.full_name.strip(),
+        signer = Signer(id=signer_id, tenant_id=doc.tenant_id, document_id=doc.id, position=position, full_name=s.full_name.strip(),
                         email=s.email.strip().lower(), phone=s.phone, role=s.role, token_hash=token_hash,
                         status="notified" if notify else "pending",
                         field_page=f and f.page, field_x=f and f.x, field_y=f and f.y, field_w=f and f.w,
                         field_h=f and f.h)
-        signers.append((signer, token if s.role == "signer" else None))
+        signers.append(signer)
         if notify:
-            mails.append(_invite(request, tenant, user, doc, signer, token))
-    session.add_all([s for s, _ in signers])
+            mails.append(_invite(request, tenant, user, doc, signer))
+    session.add_all(signers)
     session.add(Event(tenant_id=doc.tenant_id, document_id=doc.id, type="sent",
-                      data={"user_id": str(user.id), "signers": len(signers)},
-                      ip=request.client.host if request.client else None, user_agent=request.headers.get("user-agent")))
+                      data={"user_id": str(user.id), "signers": len(signers)}, **_audit(request)))
     await session.flush()
     await _commit_then_mail(session, background, mailer, tenant, mails)
     return {"id": str(doc.id), "status": doc.status, "signers": [
         {"id": str(s.id), "full_name": s.full_name, "status": s.status,
-         "sign_url": token and _link(request.app.state.settings, tenant, "s", token)} for s, token in signers]}
+         "sign_url": _sign_url(request, tenant, s) if s.role == "signer" else None} for s in signers]}
 
 
 @router.post("/api/documents/{document_id}/remind")
@@ -273,11 +283,9 @@ async def remind(
         .order_by(Signer.position))).scalars().all()
     mails = []
     for signer in waiting:
-        # Only the hash is stored, so a reminder carries a fresh link and the previous one stops working.
-        token, signer.token_hash = new_link_token()
-        mails.append(_invite(request, tenant, user, doc, signer, token))
+        mails.append(_invite(request, tenant, user, doc, signer))  # same link as before: tokens are deterministic
         session.add(Event(tenant_id=doc.tenant_id, document_id=doc.id, signer_id=signer.id, type="reminded",
-                          data={"user_id": str(user.id)}))
+                          data={"user_id": str(user.id)}, **_audit(request)))
     doc.last_reminder_at = clock.now()
     await session.flush()
     await _commit_then_mail(session, background, mailer, tenant, mails)
@@ -287,6 +295,7 @@ async def remind(
 @router.post("/api/documents/{document_id}/cancel")
 async def cancel(
     document_id: UUID,
+    request: Request,
     user: User = Depends(current_user),
     session: AsyncSession = Depends(tenant_db),
 ) -> dict:
@@ -294,6 +303,7 @@ async def cancel(
     if doc.status != "sent":
         raise HTTPException(409, "Ce document ne peut plus être annulé")
     doc.status = "cancelled"
-    session.add(Event(tenant_id=doc.tenant_id, document_id=doc.id, type="cancelled", data={"user_id": str(user.id)}))
+    session.add(Event(tenant_id=doc.tenant_id, document_id=doc.id, type="cancelled", data={"user_id": str(user.id)},
+                      **_audit(request)))
     await session.flush()
     return {"id": str(doc.id), "status": doc.status}

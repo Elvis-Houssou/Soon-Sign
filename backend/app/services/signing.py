@@ -156,7 +156,7 @@ async def sign(session: AsyncSession, signer: Signer, payload: SignIn, ip: str |
     if doc.signature_level == "advanced":
         await _check_otp(session, signer, payload.otp, settings)
         session.add(Event(tenant_id=doc.tenant_id, document_id=doc.id, signer_id=signer.id, type="otp_verified",
-                          ip=ip, user_agent=ua, created_at=func.clock_timestamp()))
+                          ip=ip, user_agent=ua, created_at=clock.now()))
 
     signers = list((await session.execute(select(Signer).where(
         Signer.document_id == doc.id, Signer.role == "signer").order_by(Signer.position))).scalars())
@@ -184,9 +184,9 @@ async def sign(session: AsyncSession, signer: Signer, payload: SignIn, ip: str |
                                 sha256=sha, page_count=base.page_count, label=f"Signée par {full_name}"))
     signer.status, signer.signed_at, signer.otp_hash = "signed", now, None
     viewed = sorted(signer.pages_viewed)
-    # clock_timestamp, not the transaction's now(): keeps otp_verified < signed < completed ordered in the log
+    # app clock, same value as signed_at: the certificate reads every time from the events
     session.add(Event(tenant_id=doc.tenant_id, document_id=doc.id, signer_id=signer.id, type="signed", ip=ip,
-                      user_agent=ua, created_at=func.clock_timestamp(),
+                      user_agent=ua, created_at=now,
                       data={"pages_viewed": viewed, "page_count": base.page_count,
                             "skipped_reading": len(viewed) < base.page_count,
                             "method": "draw" if png is not None else "type",
@@ -234,20 +234,24 @@ async def _add_version(session: AsyncSession, storage: Storage, doc: Document, s
 
 async def finalize(session: AsyncSession, document: Document, *, storage: Storage, settings: Settings) -> None:
     """Inside the last signature's locked transaction: seals the last signed version, adds the proof certificate.
-    Raises (so the signature rolls back) if the seal certificate is missing or unreadable."""
-    base = await latest_version(session, document.id)
+    Any failure becomes a 503, which rolls back the whole transaction: the last signer can simply retry."""
     try:
-        p12 = await run_in_threadpool(settings.seal_p12_path.read_bytes)
-        sealed = await run_in_threadpool(lambda: seal(storage.get(base.storage_key), p12=p12,
-                                                      password=settings.seal_p12_password))
+        await _finalize(session, document, storage, settings)
     except Exception:
-        log.exception("Scellement impossible du document %s (certificat %s)", document.id, settings.seal_p12_path)
-        raise
+        log.exception("Finalisation impossible du document %s (certificat %s)", document.id, settings.seal_p12_path)
+        raise HTTPException(503, "La finalisation a échoué. Réessayez dans quelques instants.") from None
+
+
+async def _finalize(session: AsyncSession, document: Document, storage: Storage, settings: Settings) -> None:
+    base = await latest_version(session, document.id)
+    p12 = await run_in_threadpool(settings.seal_p12_path.read_bytes)
+    sealed = await run_in_threadpool(lambda: seal(storage.get(base.storage_key), p12=p12,
+                                                  password=settings.seal_p12_password))
     sha = await _add_version(session, storage, document, base.seq + 1, "final", sealed, base.page_count,
                              "Version finale scellée")
     document.status, document.completed_at = "completed", clock.now()
     session.add(Event(tenant_id=document.tenant_id, document_id=document.id, type="completed",
-                      created_at=func.clock_timestamp(), data={"sha256": sha}))
+                      created_at=document.completed_at, data={"sha256": sha}))
     await session.flush()
     signers = list((await session.execute(select(Signer).where(
         Signer.document_id == document.id, Signer.role == "signer").order_by(Signer.position))).scalars())

@@ -1,0 +1,212 @@
+import base64
+import binascii
+import hashlib
+import hmac
+import io
+import secrets
+from datetime import timedelta
+from uuid import UUID
+
+from fastapi import HTTPException
+from fastapi.concurrency import run_in_threadpool
+from PIL import Image
+from pydantic import BaseModel
+from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app import clock
+from app.config import Settings
+from app.models import Document, DocumentVersion, Event, Signer
+from app.services.stamp import Zone, auto_zone, initial_all_pages, stamp
+from app.storage import Storage, version_key
+
+SIGNABLE = ("notified", "opened")
+MAX_PNG_BYTES = 1024 * 1024
+MAX_PNG_SIZE = (2000, 1000)
+OTP_RESEND_S = 60
+
+
+class SignIn(BaseModel):
+    approved: bool
+    full_name: str
+    place: str
+    signature_png_b64: str | None = None
+    typed_name: str | None = None
+    otp: str | None = None
+
+
+def otp_hash(settings: Settings, code: str) -> str:
+    return hashlib.sha256(f"{settings.jwt_secret}|{code}".encode()).hexdigest()
+
+
+def initials(full_name: str) -> str:
+    return "".join(w[0] for w in full_name.split()).upper()
+
+
+async def latest_version(session: AsyncSession, document_id: UUID) -> DocumentVersion:
+    """Latest version a signer works on: the sent one or the last signed one."""
+    q = (select(DocumentVersion).where(DocumentVersion.document_id == document_id,
+                                       DocumentVersion.kind.in_(("sent", "signed")))
+         .order_by(DocumentVersion.seq.desc()).limit(1))
+    return (await session.execute(q)).scalar_one()
+
+
+async def lock_document(session: AsyncSession, document_id: UUID) -> Document:
+    # FOR UPDATE serialises sign/refuse/otp on one document; populate_existing reloads the row read before the lock.
+    q = (select(Document).where(Document.id == document_id).with_for_update()
+         .execution_options(populate_existing=True))
+    return (await session.execute(q)).scalar_one()
+
+
+async def _locked(session: AsyncSession, signer: Signer) -> Document:
+    doc = await lock_document(session, signer.document_id)
+    await session.refresh(signer)  # re-read under the lock: a concurrent request may have signed already
+    if doc.status != "sent" or signer.status not in SIGNABLE:
+        raise HTTPException(409, "Signature déjà en cours ou terminée")
+    return doc
+
+
+def _png_ok(data: bytes) -> bool:
+    try:
+        with Image.open(io.BytesIO(data)) as img:
+            if img.format != "PNG" or img.width > MAX_PNG_SIZE[0] or img.height > MAX_PNG_SIZE[1]:
+                return False
+            img.load()  # a truncated PNG fails here, not later inside the stamp
+    except (OSError, ValueError, Image.DecompressionBombError):
+        return False
+    return True
+
+
+async def _validate(p: SignIn) -> tuple[str, str, bytes | None, str | None]:
+    if p.approved is not True:
+        raise HTTPException(422, "Cochez « Lu et approuvé » pour signer")
+    full_name, place = p.full_name.strip(), p.place.strip()
+    if not 1 <= len(full_name) <= 100:
+        raise HTTPException(422, "Indiquez votre nom complet (100 caractères maximum)")
+    if not 1 <= len(place) <= 100:
+        raise HTTPException(422, "Indiquez le lieu de signature (100 caractères maximum)")
+    if (p.signature_png_b64 is None) == (p.typed_name is None):
+        raise HTTPException(422, "Signez soit en dessinant, soit en saisissant votre nom")
+    if p.typed_name is not None:
+        typed = p.typed_name.strip()
+        if not 1 <= len(typed) <= 100:
+            raise HTTPException(422, "Le nom saisi doit contenir entre 1 et 100 caractères")
+        return full_name, place, None, typed
+    invalid = HTTPException(422, "Signature invalide")
+    if len(p.signature_png_b64) > (MAX_PNG_BYTES + 2) // 3 * 4:
+        raise invalid
+    try:
+        png = base64.b64decode(p.signature_png_b64, validate=True)
+    except (binascii.Error, ValueError):
+        raise invalid
+    if len(png) > MAX_PNG_BYTES or not await run_in_threadpool(_png_ok, png):
+        raise invalid
+    return full_name, place, png, None
+
+
+async def _check_otp(session: AsyncSession, signer: Signer, code: str | None, settings: Settings) -> None:
+    if signer.otp_hash is None:
+        raise HTTPException(400, "Demandez d'abord un code")
+    if signer.otp_expires_at <= clock.now():
+        raise HTTPException(400, "Code expiré")
+    if hmac.compare_digest(signer.otp_hash, otp_hash(settings, code or "")):
+        return
+    signer.otp_attempts += 1
+    if signer.otp_attempts >= settings.otp_max_attempts:
+        signer.otp_hash = None  # otp_expires_at stays: it still drives the resend rate limit
+        error = HTTPException(429, "Trop d'essais. Demandez un nouveau code.")
+    else:
+        error = HTTPException(400, "Code incorrect")
+    await session.commit()  # the failed attempt must outlive the rollback of this error response
+    raise error
+
+
+async def request_otp(session: AsyncSession, signer: Signer, settings: Settings, ip: str | None,
+                      ua: str | None) -> str:
+    doc = await _locked(session, signer)
+    if doc.signature_level != "advanced":
+        raise HTTPException(400, "Ce document ne nécessite pas de code")
+    now, ttl = clock.now(), timedelta(minutes=settings.otp_ttl_minutes)
+    if signer.otp_expires_at is not None and signer.otp_expires_at - ttl + timedelta(seconds=OTP_RESEND_S) > now:
+        raise HTTPException(429, "Patientez une minute avant de demander un nouveau code.")
+    code = f"{secrets.randbelow(10**6):06d}"
+    signer.otp_hash, signer.otp_expires_at, signer.otp_attempts = otp_hash(settings, code), now + ttl, 0
+    session.add(Event(tenant_id=doc.tenant_id, document_id=doc.id, signer_id=signer.id, type="otp_sent", ip=ip,
+                      user_agent=ua))
+    await session.flush()
+    return code
+
+
+async def sign(session: AsyncSession, signer: Signer, payload: SignIn, ip: str | None, ua: str | None, *,
+               storage: Storage, settings: Settings) -> Document:
+    full_name, place, png, typed = await _validate(payload)
+    doc = await _locked(session, signer)
+    if doc.signature_level == "advanced":
+        await _check_otp(session, signer, payload.otp, settings)
+
+    signers = list((await session.execute(select(Signer).where(
+        Signer.document_id == doc.id, Signer.role == "signer").order_by(Signer.position))).scalars())
+    index = next(i for i, s in enumerate(signers) if s.id == signer.id)
+    if doc.placement == "manual" and signer.field_page is not None:
+        zone = Zone(signer.field_page, signer.field_x, signer.field_y, signer.field_w, signer.field_h)
+    else:
+        zone = auto_zone(index, len(signers))
+    base = await latest_version(session, doc.id)
+    seq = (await session.execute(select(func.max(DocumentVersion.seq))
+                                 .where(DocumentVersion.document_id == doc.id))).scalar_one() + 1
+    now = clock.now()
+
+    def render() -> bytes:
+        pdf = storage.get(base.storage_key)
+        if doc.initials_each_page:
+            pdf = initial_all_pages(pdf, initials(full_name), slot=index)
+        return stamp(pdf, zone, signature_png=png, typed_name=typed, full_name=full_name, place=place,
+                     signed_at=now, ref=doc.ref)
+
+    pdf = await run_in_threadpool(render)
+    key = version_key(doc.tenant_id, doc.id, seq, "signed")
+    sha = await run_in_threadpool(storage.put, key, pdf, "application/pdf")
+    session.add(DocumentVersion(tenant_id=doc.tenant_id, document_id=doc.id, seq=seq, kind="signed", storage_key=key,
+                                sha256=sha, page_count=base.page_count, label=f"Signée par {full_name}"))
+    signer.status, signer.signed_at, signer.otp_hash = "signed", now, None
+    viewed = sorted(signer.pages_viewed)
+    session.add(Event(tenant_id=doc.tenant_id, document_id=doc.id, signer_id=signer.id, type="signed", ip=ip,
+                      user_agent=ua, data={"pages_viewed": viewed, "page_count": base.page_count,
+                                           "skipped_reading": len(viewed) < base.page_count,
+                                           "method": "draw" if png is not None else "type",
+                                           "level": doc.signature_level}))
+    if all(s.status == "signed" for s in signers):
+        await finalize(session, doc)
+    await session.flush()
+    return doc
+
+
+async def notify_next(session: AsyncSession, document: Document) -> Signer | None:
+    """Sequential mode: marks the next pending signer as notified and returns it (the caller emails it)."""
+    if not document.sequential or document.status != "sent":
+        return None
+    q = (select(Signer).where(Signer.document_id == document.id, Signer.role == "signer", Signer.status == "pending")
+         .order_by(Signer.position).limit(1))
+    nxt = (await session.execute(q)).scalar_one_or_none()
+    if nxt is not None:
+        nxt.status = "notified"
+        await session.flush()
+    return nxt
+
+
+async def refuse(session: AsyncSession, signer: Signer, reason: str, ip: str | None, ua: str | None) -> Document:
+    reason = reason.strip()
+    if not 5 <= len(reason) <= 1000:
+        raise HTTPException(422, "Le motif du refus doit contenir entre 5 et 1000 caractères")
+    doc = await _locked(session, signer)
+    signer.status, signer.refuse_reason = "refused", reason
+    doc.status = "refused"
+    session.add(Event(tenant_id=doc.tenant_id, document_id=doc.id, signer_id=signer.id, type="refused", ip=ip,
+                      user_agent=ua, data={"reason": reason}))
+    await session.flush()
+    return doc
+
+
+async def finalize(session: AsyncSession, document: Document) -> None:
+    # Task 10: seal the final PDF and build the evidence certificate.
+    document.status = "completed"

@@ -7,6 +7,7 @@ from app.config import Settings
 from app.mailer import ConsoleMailer, ResendMailer
 from app.routers.auth import router as auth_router
 from app.routers.documents import router as documents_router
+from app.routers.signing import router as signing_router
 from app.services.convert import ConversionError
 from app.storage import router as files_router
 from app.tenancy import router as tenancy_router
@@ -38,5 +39,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(auth_router)
     app.include_router(files_router)
     app.include_router(documents_router)
+    app.include_router(signing_router)
 
     return app

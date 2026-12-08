@@ -154,14 +154,19 @@ def stamp(pdf: bytes, zone: Zone, *, signature_png: bytes | None, typed_name: st
     return _write(writer)
 
 
-def initial_all_pages(pdf: bytes, initials: str) -> bytes:
-    """Initials at the displayed bottom-right of every page but the last (which carries the full signature)."""
+INITIALS_SLOT_PT = 30  # one slot per signer so successive initials never overlap
+
+
+def initial_all_pages(pdf: bytes, initials: str, *, slot: int = 0) -> bytes:
+    """Initials at the displayed bottom-right of every page but the last (which carries the full signature).
+    slot = the signer's index: each slot shifts the initials one slot width to the left."""
     writer = PdfWriter(clone_from=PdfReader(io.BytesIO(pdf)))
 
     def draw(c: canvas.Canvas, pw: float, ph: float) -> None:
         c.setFillColor(INK_COLOR)
         c.setFont("Helvetica", 9)
-        c.drawRightString(pw * 0.96, ph * 0.03, initials)
+        # shortcut: past ~15 signers on A4 the slots leave the page; wrap into rows if that ever happens
+        c.drawRightString(pw * 0.96 - slot * INITIALS_SLOT_PT, ph * 0.03, initials)
 
     for page in list(writer.pages)[:-1]:
         _draw_on(page, draw)

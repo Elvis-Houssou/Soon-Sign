@@ -34,6 +34,20 @@ TEMPLATES = {
         "<p>{message}</p>"
         '<p><a href="{link}">Ouvrir le document</a></p>'
     ),
+    "otp": (
+        '<p style="font-size:28px;letter-spacing:6px"><strong>{code}</strong></p>'
+        "<p>Bonjour {full_name}, voici votre code pour signer le document « {title} ».</p>"
+        "<p>Ce code est valable {minutes} minutes. Ne le communiquez à personne.</p>"
+    ),
+    "signed_notice": (
+        "<p>Bonjour {sender},</p>"
+        "<p>{full_name} a signé le document « {title} » ({ref}).</p>"
+    ),
+    "refused_notice": (
+        "<p>Bonjour {sender},</p>"
+        "<p>{full_name} a refusé de signer le document « {title} » ({ref}).</p>"
+        "<p>Motif : {reason}</p>"
+    ),
 }
 
 

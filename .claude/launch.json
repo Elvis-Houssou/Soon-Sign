@@ -1,0 +1,7 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    { "name": "branding", "runtimeExecutable": "python", "runtimeArgs": ["-m", "http.server", "5510", "-d", "branding"], "port": 5510 },
+    { "name": "maquettes", "runtimeExecutable": "python", "runtimeArgs": ["-m", "http.server", "5511"], "port": 5511 }
+  ]
+}

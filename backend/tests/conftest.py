@@ -330,3 +330,25 @@ def completed_doc(draft_doc, public_client):
         return d
 
     return make
+
+
+@pytest.fixture
+async def console_host_client(app, database):
+    """Anonymous https client on console.soonsign.ci (https so the Secure ss_console cookie is sent back)."""
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="https://console.soonsign.ci") as c:
+        yield c
+
+
+@pytest.fixture
+async def console_client(console_host_client, console_session):
+    """console_host_client logged in as a PlatformAdmin (.admin)."""
+    from app.models import PlatformAdmin
+
+    admin = PlatformAdmin(email="ops@soon.ci", password_hash=hash_password("console-mot-de-passe"))
+    async with console_session() as s:
+        s.add(admin)
+    r = await console_host_client.post("/api/console/login", json={"email": "ops@soon.ci",
+                                                                     "password": "console-mot-de-passe"})
+    assert r.status_code == 204, r.text
+    console_host_client.admin = admin
+    return console_host_client

@@ -9,12 +9,14 @@ from app.models import Tenant
 
 router = APIRouter()
 
+RESERVED_SLUGS = {"app", "api", "console", "www", "mail", "admin"}  # platform hosts, never a tenant
+
 
 def _slug_from_host(host: str, platform_domain: str) -> str | None:
     host = host.rsplit(":", 1)[0].lower()
     for suffix in (f".{platform_domain}", ".localhost"):
         slug = host.removesuffix(suffix)
-        if slug != host and slug and "." not in slug:
+        if slug != host and slug and "." not in slug and slug not in RESERVED_SLUGS:
             return slug
     return None
 
@@ -28,7 +30,7 @@ async def current_tenant(request: Request) -> Tenant:
     if tenant is None:
         raise HTTPException(404, "Espace introuvable")
     if tenant.status == "suspended":
-        raise HTTPException(403, "Cet espace est suspendu")
+        raise HTTPException(403, "Ce compte est suspendu. Contactez Soon.")
     return tenant
 
 

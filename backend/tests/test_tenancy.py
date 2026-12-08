@@ -35,4 +35,4 @@ async def test_non_tenant_hosts(client, make_tenant, host):
 async def test_suspended_tenant(client, make_tenant):
     await make_tenant("tbl", status="suspended")
     r = await client.get("/api/tenant", headers={"Host": "tbl.soonsign.ci"})
-    assert r.status_code == 403 and r.json()["detail"] == "Cet espace est suspendu"
+    assert r.status_code == 403 and r.json()["detail"] == "Ce compte est suspendu. Contactez Soon."

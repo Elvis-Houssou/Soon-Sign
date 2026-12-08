@@ -32,6 +32,16 @@ def _luminance(hex_color: str) -> float:  # same formula as maquettes/marque.htm
     return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]
 
 
+def check_color(color: str) -> str:
+    """Upper-cased #RRGGBB, or 422 unless white text on it reaches a 4.5 contrast ratio."""
+    if not HEX.fullmatch(color):
+        raise HTTPException(422, "Couleur invalide : format attendu #RRGGBB")
+    color = color.upper()
+    if 1.05 / (_luminance(color) + 0.05) < 4.5:
+        raise HTTPException(422, "Couleur trop claire pour du texte blanc")
+    return color
+
+
 class BrandIn(BaseModel):
     app_name: str | None = None
     color: str | None = None
@@ -53,11 +63,7 @@ async def update_brand(body: BrandIn, tenant: Tenant = Depends(current_tenant), 
         if not 2 <= len(values["app_name"]) <= 60:
             raise HTTPException(422, "Le nom doit comporter de 2 à 60 caractères")
     if "color" in values:
-        if not HEX.fullmatch(values["color"]):
-            raise HTTPException(422, "Couleur invalide : format attendu #RRGGBB")
-        values["color"] = values["color"].upper()
-        if 1.05 / (_luminance(values["color"]) + 0.05) < 4.5:
-            raise HTTPException(422, "Couleur trop claire pour du texte blanc")
+        values["color"] = check_color(values["color"])
     if "mono" in values and not MONO.fullmatch(values["mono"]):
         raise HTTPException(422, "Le monogramme doit comporter 1 à 3 lettres majuscules")
     await session.execute(update(Tenant).where(Tenant.id == tenant.id).values(**values))

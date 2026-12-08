@@ -18,6 +18,7 @@ dependencies = [
     "pillow",
     "httpx",
     "python-multipart",
+    "tzdata>=2026.6",
 ]
 
 [dependency-groups]

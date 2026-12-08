@@ -87,11 +87,12 @@ async def viewed(body: ViewedIn, request: Request, target: tuple[Signer, Documen
     if not 1 <= body.page <= (await signing.latest_version(session, doc.id)).page_count:
         raise HTTPException(422, "Cette page n'existe pas")
     # appended in SQL, only if absent, so concurrent calls never duplicate a page
-    await session.execute(update(Signer).where(Signer.id == signer.id, ~(any_(Signer.pages_viewed) == body.page))
+    added = await session.execute(update(Signer).where(Signer.id == signer.id, ~(any_(Signer.pages_viewed) == body.page))
                           .values(pages_viewed=func.array_append(Signer.pages_viewed, body.page))
                           .execution_options(synchronize_session=False))
-    session.add(Event(tenant_id=doc.tenant_id, document_id=doc.id, signer_id=signer.id, type="page_viewed",
-                      data={"page": body.page}, **_audit(request)))
+    if added.rowcount:  # first view of this page only: re-posts never grow the immutable log
+        session.add(Event(tenant_id=doc.tenant_id, document_id=doc.id, signer_id=signer.id, type="page_viewed",
+                          data={"page": body.page}, **_audit(request)))
     await session.flush()
 
 

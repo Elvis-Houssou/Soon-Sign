@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Connexion</title>
+<link rel="icon" href="../branding/icone-app.svg">
+<link rel="stylesheet" href="styles.css">
+<style>
+  .split{display:grid;grid-template-columns:1fr 1fr;min-height:100vh}
+  .brandside{background:var(--brand);color:#fff;padding:48px;display:flex;flex-direction:column;justify-content:space-between;position:relative;overflow:hidden}
+  .brandside .who{display:flex;align-items:center;gap:14px;font-weight:800;font-size:1.6rem;letter-spacing:-.035em}
+  .brandside .who span:first-child{width:52px;height:52px;flex:none;background:#fff;border-radius:50%;padding:4px}
+  .brandside blockquote{font-size:clamp(1.4rem,2.4vw,2rem);font-weight:600;letter-spacing:-.02em;line-height:1.3;max-width:20ch}
+  .brandside .by{display:flex;align-items:center;gap:8px;font-size:.85rem;opacity:.85}
+  .brandside .by span{width:18px;height:18px}
+  .brandside svg.trace{position:absolute;right:-60px;bottom:90px;width:380px;opacity:.16}
+  .formside{display:grid;place-items:center;padding:40px 24px}
+  .form{width:min(380px,100%);display:grid;gap:18px}
+  .form .row{display:flex;justify-content:space-between;align-items:center;font-size:.88rem}
+  .form .row a{color:var(--brand);font-weight:600;text-decoration:none}
+  .err{display:none;color:var(--refus);font-size:.85rem}
+  @media (max-width:820px){.split{grid-template-columns:1fr}.brandside{padding:28px;min-height:auto;gap:24px}.brandside blockquote,.brandside svg.trace{display:none}}
+</style>
+</head>
+<body>
+<div class="split">
+  <aside class="brandside">
+    <div class="who"><span data-t-logo></span><span data-t="app"></span></div>
+    <blockquote>Vos documents signés, rangés et prouvés, au même endroit.</blockquote>
+    <svg class="trace" viewBox="0 0 100 100" aria-hidden="true"><path d="M68 31C61 22 36 22 36 37C36 51 64 48 64 63C64 79 37 79 30 69" fill="none" stroke="#fff" stroke-width="9" stroke-linecap="round"/></svg>
+    <div class="by" data-t-endorse>avec <span id="sym"></span><b>soon sign</b></div>
+  </aside>
+  <main class="formside">
+    <form class="form" id="f" novalidate>
+      <div><h1>Connexion</h1><p class="muted" style="margin-top:6px"><span data-t="url"></span></p></div>
+      <div class="field"><label for="em">Email professionnel</label><input class="input" id="em" type="email" autocomplete="username" value="a.kouassi@entreprise.ci"></div>
+      <div class="field"><label for="pw">Mot de passe</label><input class="input" id="pw" type="password" autocomplete="current-password" placeholder="Au moins 10 caractères"></div>
+      <p class="err" id="err" role="alert">Saisissez votre mot de passe pour continuer.</p>
+      <div class="row"><label style="display:flex;gap:8px;align-items:center"><input type="checkbox" style="accent-color:var(--brand)"> Rester connecté</label><a href="#">Mot de passe oublié ?</a></div>
+      <button class="btn lg block" type="submit">Se connecter</button>
+      <p class="hint" style="text-align:center">Pas encore d'accès ? Demandez à l'administrateur de votre entreprise de vous inviter.</p>
+    </form>
+  </main>
+</div>
+<script src="https://cdn.jsdelivr.net/npm/gsap@3.13.0/dist/gsap.min.js"></script>
+<script src="app.js"></script>
+<script>
+  document.getElementById('sym').innerHTML = SYMBOL('#fff', '#C9B2F2');
+  document.getElementById('f').addEventListener('submit', e => {
+    e.preventDefault();
+    const pw = document.getElementById('pw');
+    if (!pw.value) { document.getElementById('err').style.display = 'block'; pw.focus(); if (!reduceMotion) gsap.fromTo('#f', {x: -6}, {x: 0, duration: .4, ease: 'elastic.out(1,.3)'}); return; }
+    location.href = 'tableau-de-bord.html';
+  });
+</script>
+</body>
+</html>

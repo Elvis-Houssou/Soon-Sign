@@ -1,0 +1,311 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Signer « Contrat de prestation 2027 »</title>
+<link rel="icon" href="../branding/icone-app.svg">
+<link rel="stylesheet" href="styles.css">
+<style>
+  body{background:#E9EBF1}
+  .hdr{background:var(--blanc);border-bottom:1px solid var(--trait);padding:12px 18px;display:flex;align-items:center;justify-content:space-between;gap:12px;position:sticky;top:0;z-index:5}
+  .hdr .brandname{display:flex;align-items:center;gap:10px;font-weight:800;letter-spacing:-.03em}
+  .hdr .logo{width:30px;height:30px}
+  .secure{display:flex;align-items:center;gap:6px;color:var(--valide);font-size:.82rem;font-weight:600}
+  .secure svg{width:16px;height:16px}
+  .col{max-width:720px;margin:0 auto;padding:24px 16px 140px}
+  .ask{background:var(--blanc);border:1px solid var(--trait);border-radius:12px;padding:20px}
+  .ask .from{display:flex;align-items:center;gap:10px;color:var(--gris);font-size:.9rem}
+  .ask h1{margin-top:12px;font-size:1.45rem}
+  .ask .meta{display:flex;flex-wrap:wrap;gap:6px 16px;margin-top:8px;color:var(--gris);font-size:.88rem}
+  .progress{position:sticky;top:58px;z-index:4;margin:16px 0;background:color-mix(in srgb,#E9EBF1 88%,transparent);backdrop-filter:blur(6px);padding:8px 12px;border-radius:8px;display:flex;align-items:center;gap:12px;font-size:.85rem;color:var(--gris)}
+  .progress .bar{flex:1;margin:0}
+  .progress b{color:var(--graphite)}
+  .pages{display:grid;gap:18px}
+  .zone{position:absolute;right:9%;bottom:11%;width:42%;height:17%;border:1.5px dashed var(--brand);border-radius:4px;background:var(--brand-soft);display:grid;place-items:center;color:var(--brand);font-weight:600;font-size:1.05em;text-align:center}
+  .zone{scroll-margin-top:130px}
+  .zone.signed{border-color:transparent;background:transparent}
+  .zone .stamp{position:absolute;left:0;top:4%;border:2px solid var(--tampon);color:var(--tampon);border-radius:4px;padding:.4em .7em;transform:rotate(-4deg);font-weight:700;line-height:1.3;font-size:1.05em;text-align:left;background:rgba(255,255,255,.6)}
+  .zone .stamp small{display:block;font-weight:500;font-size:.8em}
+  .zone .sigimg{position:absolute;right:0;top:30%;width:70%;height:52%;object-fit:contain}
+  .zone .sigtxt{position:absolute;right:2%;top:34%;font-family:var(--script);color:#1B2FB3;font-size:3.1em;line-height:1;white-space:nowrap}
+  .zone .proof{position:absolute;left:0;right:0;bottom:-2%;border-top:1px solid var(--trait);padding-top:.3em;font-size:.72em;color:var(--gris);text-align:left;font-weight:400}
+
+  .actions{position:fixed;left:0;right:0;bottom:0;background:var(--blanc);border-top:1px solid var(--trait);padding:12px 16px calc(12px + env(safe-area-inset-bottom));z-index:6}
+  .actions .in{max-width:720px;margin:0 auto;display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+  .actions .txt{flex:1 1 220px;font-size:.88rem;color:var(--gris)}
+  .actions .btns{display:flex;gap:8px;flex:1 1 auto;justify-content:flex-end}
+  @media (max-width:560px){.actions .txt{display:none}.actions .btns .btn{flex:1;padding-inline:10px}.actions .btns .quiet{flex:0}}
+
+  dialog{border:0;padding:0;background:transparent;max-width:none;max-height:none;width:100%;height:100%;inset:0}
+  dialog::backdrop{background:rgba(23,26,38,.45)}
+  .sheet{position:absolute;left:0;right:0;margin-inline:auto;bottom:0;width:min(560px,100%);max-height:92vh;overflow:auto;background:var(--blanc);border-radius:16px 16px 0 0;padding:22px 20px calc(20px + env(safe-area-inset-bottom))}
+  @media (min-width:700px){.sheet{top:0;bottom:0;margin:auto;height:fit-content;border-radius:16px}}
+  .sheet-h{display:flex;justify-content:space-between;align-items:start;gap:12px;margin-bottom:16px}
+  .x{border:0;background:var(--papier);border-radius:50%;width:34px;height:34px;display:grid;place-items:center;cursor:pointer;flex:none}
+  .x svg{width:18px;height:18px}
+  .step[hidden]{display:none}
+  .approve{display:flex;gap:12px;align-items:flex-start;border:1.5px solid var(--trait);border-radius:10px;padding:14px;cursor:pointer}
+  .approve:has(input:checked){border-color:var(--tampon);background:#F7F2FC}
+  .approve input{width:20px;height:20px;accent-color:var(--tampon);margin-top:2px;flex:none}
+  .approve b{color:var(--tampon)}
+  .skipnote{font-size:.82rem;color:var(--alerte);background:#FBEFE6;border-radius:6px;padding:8px 10px;margin-top:10px}
+  .tabs{display:flex;background:var(--papier);border-radius:8px;padding:4px;margin:18px 0 10px}
+  .tabs button{flex:1;border:0;background:transparent;padding:8px;border-radius:6px;font-weight:600;color:var(--gris);cursor:pointer}
+  .tabs button[aria-selected="true"]{background:var(--blanc);color:var(--graphite);box-shadow:0 1px 3px rgba(0,0,0,.08)}
+  .pad{position:relative;border:1.5px dashed var(--trait);border-radius:10px;background:#FCFCFE;height:170px;touch-action:none}
+  .pad canvas{width:100%;height:100%;display:block;cursor:crosshair}
+  .pad .ph{position:absolute;inset:0;display:grid;place-items:center;color:var(--gris);pointer-events:none}
+  .pad .line{position:absolute;left:8%;right:8%;bottom:30%;border-bottom:1px solid var(--trait)}
+  .typed{height:170px;border:1.5px dashed var(--trait);border-radius:10px;display:grid;place-items:center;font-family:var(--script);font-size:3.4rem;color:#1B2FB3;overflow:hidden;white-space:nowrap}
+  .row{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:14px}
+  .otp{display:flex;gap:8px;justify-content:center;margin:20px 0 8px}
+  .otp input{width:46px;height:54px;text-align:center;font-size:1.4rem;font-weight:700;border:1.5px solid var(--trait);border-radius:8px}
+  .otp input:focus{border-color:var(--brand);outline:none;box-shadow:0 0 0 3px var(--brand-soft)}
+  .foot-btns{display:flex;gap:8px;margin-top:20px}
+  .foot-btns .btn{flex:1}
+
+  .done{position:fixed;inset:auto 0 0 0;background:var(--blanc);border-top:1px solid var(--trait);border-radius:16px 16px 0 0;box-shadow:0 -20px 40px -20px rgba(23,26,38,.3);padding:26px 20px calc(24px + env(safe-area-inset-bottom));z-index:8;transform:translateY(110%)}
+  .done .in{max-width:560px;margin:0 auto;display:grid;gap:14px}
+  .done .ok{width:56px;height:56px;border-radius:50%;background:#E3F4EB;display:grid;place-items:center}
+  .done .ok svg{width:30px;height:30px;stroke:var(--valide)}
+  .done .dl{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+  @media (max-width:480px){.done .dl,.row{grid-template-columns:1fr}}
+</style>
+</head>
+<body class="bottom-ui">
+<header class="hdr">
+  <div class="brandname"><span class="logo" data-t-logo></span><span data-t="app"></span></div>
+  <span class="secure" data-icon="lock">Connexion sécurisée</span>
+</header>
+
+<main class="col">
+  <section class="ask">
+    <div class="from"><span class="avatar">AK</span><span>Aïcha Kouassi, <span data-t="short"></span>, vous demande de signer</span></div>
+    <h1>Contrat de prestation 2027</h1>
+    <div class="meta"><span>4 pages</span><span>Signature avancée, code par email</span><span>À signer avant le 22 décembre 2026</span></div>
+  </section>
+
+  <div class="progress" aria-live="polite">Pages lues <b id="readCount">0 sur 4</b><div class="bar"><i id="readBar" style="width:0"></i></div></div>
+
+  <div class="pages" id="pages">
+    <article class="page" data-p="1">
+      <p class="ttl">Contrat de prestation de services</p>
+      <p><b>Entre les soussignés :</b> <span data-t="short"></span>, société à responsabilité limitée, dont le siège est à Abidjan, Cocody Riviera 3, représentée par Mme Aïcha Kouassi, ci-après « le Client » ;</p>
+      <p><b>Et :</b> M. Koffi Yao, consultant indépendant, domicilié à Abidjan, Marcory Zone 4, ci-après « le Prestataire ».</p>
+      <p><b>Article 1 : Objet.</b> Le présent contrat a pour objet de définir les conditions dans lesquelles le Prestataire réalise, pour le compte du Client, une mission d'accompagnement à la transformation numérique de ses services administratifs.</p>
+      <p><b>Article 2 : Durée.</b> Le contrat prend effet le 2 janvier 2027 pour une durée de douze (12) mois. Il pourra être renouvelé par avenant signé des deux parties.</p>
+      <p><b>Article 3 : Lieu d'exécution.</b> La mission s'exécute principalement dans les locaux du Client, et à distance lorsque la nature des tâches le permet.</p>
+      <span class="pn">1 / 4</span>
+    </article>
+    <article class="page" data-p="2">
+      <p><b>Article 4 : Obligations du Prestataire.</b> Le Prestataire s'engage à exécuter la mission avec diligence, selon les règles de l'art, et à informer le Client de toute difficulté susceptible d'en affecter le déroulement.</p>
+      <p>Il remet au Client un rapport d'avancement mensuel ainsi qu'un rapport final dans les quinze (15) jours suivant la fin de la mission.</p>
+      <p><b>Article 5 : Obligations du Client.</b> Le Client met à disposition du Prestataire les informations, documents et accès nécessaires à la bonne exécution de la mission.</p>
+      <p><b>Article 6 : Confidentialité.</b> Chaque partie s'engage à garder confidentielles les informations de l'autre partie dont elle aurait connaissance à l'occasion du présent contrat, pendant toute sa durée et cinq (5) ans après son terme.</p>
+      <span class="pn">2 / 4</span>
+    </article>
+    <article class="page" data-p="3">
+      <p><b>Article 7 : Rémunération.</b> En contrepartie de la mission, le Client verse au Prestataire des honoraires mensuels forfaitaires de un million deux cent mille (1 200 000) francs CFA hors taxes.</p>
+      <p><b>Article 8 : Modalités de paiement.</b> Les factures sont payables à trente (30) jours à compter de leur date d'émission, par virement bancaire ou par mobile money.</p>
+      <p><b>Article 9 : Résiliation.</b> Chaque partie peut résilier le contrat moyennant un préavis de trente (30) jours notifié par écrit. En cas de manquement grave, la résiliation peut intervenir sans préavis après mise en demeure restée sans effet pendant huit (8) jours.</p>
+      <span class="pn">3 / 4</span>
+    </article>
+    <article class="page" data-p="4">
+      <p><b>Article 10 : Droit applicable.</b> Le présent contrat est soumis au droit ivoirien. Tout différend relève de la compétence des juridictions d'Abidjan, après tentative de règlement amiable.</p>
+      <p><b>Article 11 : Signature électronique.</b> Les parties conviennent que la signature électronique du présent contrat a la même valeur que leur signature manuscrite.</p>
+      <p>Fait à Abidjan, en deux exemplaires électroniques.</p>
+      <p style="margin-top:2em"><b>Pour le Client</b><br>Aïcha Kouassi<br><span style="font-family:var(--script);font-size:2.6em;color:#1B2FB3;line-height:1.2">A. Kouassi</span></p>
+      <div class="zone" id="zone">Signature du Prestataire</div>
+      <span class="pn">4 / 4</span>
+    </article>
+  </div>
+</main>
+
+<div class="actions">
+  <div class="in">
+    <p class="txt" id="actTxt">Vous pouvez lire le document avant de signer, ou signer directement.</p>
+    <div class="btns">
+      <button class="btn quiet" id="refuseBtn" type="button">Refuser</button>
+      <button class="btn ghost" id="skipBtn" type="button">Passer et signer</button>
+      <button class="btn" id="mainBtn" type="button">Page suivante</button>
+    </div>
+  </div>
+</div>
+
+<dialog id="dlg" aria-labelledby="dlgTitle">
+  <div class="sheet" id="sheet">
+    <!-- Étape 1 : Lu et approuvé + signature -->
+    <div class="step" id="s1">
+      <div class="sheet-h"><div><h2 id="dlgTitle">Signer le document</h2><p class="muted small">Contrat de prestation 2027</p></div><button class="x" data-close type="button" aria-label="Fermer" data-icon="x"></button></div>
+      <label class="approve"><input type="checkbox" id="approve"><span><b>Lu et approuvé</b><br><span class="small muted">J'ai pris connaissance de ce document et j'en approuve le contenu. Cette mention sera ajoutée à côté de ma signature.</span></span></label>
+      <p class="skipnote" id="skipNote" hidden>Vous signez sans avoir lu toutes les pages (<span id="skipCount"></span>). Ce choix est enregistré dans le dossier de preuve.</p>
+      <div class="tabs" role="tablist">
+        <button role="tab" aria-selected="true" data-tab="draw" type="button">Dessiner</button>
+        <button role="tab" aria-selected="false" data-tab="type" type="button">Écrire</button>
+      </div>
+      <div id="tab-draw">
+        <div class="pad" id="pad"><span class="line"></span><span class="ph" id="ph">Signez ici avec le doigt ou la souris</span><canvas id="cv" aria-label="Zone de signature"></canvas></div>
+        <button class="btn quiet small" id="clear" type="button" style="margin-top:4px">Effacer</button>
+      </div>
+      <div id="tab-type" hidden><div class="typed" id="typed">Koffi Yao</div></div>
+      <div class="row">
+        <div class="field"><label for="fullname">Nom complet</label><input class="input" id="fullname" value="Koffi Yao" autocomplete="name"></div>
+        <div class="field"><label for="place">Fait à</label><input class="input" id="place" value="Abidjan"></div>
+      </div>
+      <div class="foot-btns"><button class="btn lg" id="toOtp" type="button" disabled>Continuer</button></div>
+      <p class="hint" id="why" style="margin-top:8px;text-align:center">Cochez « Lu et approuvé » et signez pour continuer.</p>
+    </div>
+    <!-- Étape 2 : code -->
+    <div class="step" id="s2" hidden>
+      <div class="sheet-h"><div><h2>Confirmez avec le code reçu</h2><p class="muted small">Nous avons envoyé un code à 6 chiffres à k••••@gmail.com</p></div><button class="x" data-close type="button" aria-label="Fermer" data-icon="x"></button></div>
+      <div class="otp" id="otp"></div>
+      <p class="hint" style="text-align:center">Maquette : tapez n'importe quels 6 chiffres. <button class="btn quiet small" type="button" onclick="toast('Nouveau code envoyé')">Renvoyer le code</button></p>
+      <div class="foot-btns"><button class="btn ghost" id="back" type="button">Retour</button><button class="btn lg" id="confirm" type="button" disabled>Signer le document</button></div>
+    </div>
+    <!-- Refus -->
+    <div class="step" id="s3" hidden>
+      <div class="sheet-h"><div><h2>Refuser de signer</h2><p class="muted small">Aïcha Kouassi sera prévenue avec votre motif.</p></div><button class="x" data-close type="button" aria-label="Fermer" data-icon="x"></button></div>
+      <div class="field"><label for="reason">Motif du refus</label><textarea class="input" id="reason" rows="4" placeholder="Ex. : le montant de l'article 7 ne correspond pas à notre accord."></textarea></div>
+      <div class="foot-btns"><button class="btn ghost" data-close type="button">Annuler</button><button class="btn" id="sendRefuse" type="button" style="background:var(--refus)">Envoyer le refus</button></div>
+    </div>
+  </div>
+</dialog>
+
+<section class="done" id="done" aria-live="polite">
+  <div class="in">
+    <div class="ok"><svg viewBox="0 0 24 24" fill="none" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path id="okpath" d="M5 12.5l4.5 4.5L19 7"/></svg></div>
+    <h2 style="font-size:1.4rem">Document signé</h2>
+    <p class="muted">Merci Koffi. Une copie signée et son certificat de preuve ont été envoyés à k••••@gmail.com. Aïcha Kouassi est prévenue.</p>
+    <div class="dl">
+      <button class="btn" type="button" data-icon="down" onclick="toast('Téléchargement du PDF signé')">Document signé</button>
+      <button class="btn ghost" type="button" data-icon="shield" onclick="toast('Téléchargement du certificat')">Certificat de preuve</button>
+    </div>
+  </div>
+</section>
+
+<script src="https://cdn.jsdelivr.net/npm/gsap@3.13.0/dist/gsap.min.js"></script>
+<script src="app.js"></script>
+<script type="module">
+import { animate } from 'https://cdn.jsdelivr.net/npm/motion@12/+esm';
+
+const $ = s => document.querySelector(s);
+document.getElementById('otp').innerHTML = '<input inputmode="numeric" maxlength="1" aria-label="Chiffre">'.repeat(6);
+
+// Suivi de lecture : une page est « lue » quand 60 % de sa surface a été visible.
+const read = new Set();
+const pages = [...document.querySelectorAll('.page')];
+const io = new IntersectionObserver(es => es.forEach(e => {
+  if (e.intersectionRatio >= .6) { read.add(e.target.dataset.p); updateRead(); }
+}), {threshold: [.6]});
+pages.forEach(p => io.observe(p));
+function updateRead() {
+  $('#readCount').textContent = `${read.size} sur 4`;
+  animate('#readBar', {width: `${read.size * 25}%`}, {duration: .4});
+  if (read.size === 4) {
+    $('#skipBtn').hidden = true;
+    $('#mainBtn').textContent = 'Signer le document';
+    $('#actTxt').textContent = 'Vous avez lu toutes les pages.';
+  }
+}
+$('#mainBtn').onclick = () => {
+  if (read.size === 4) return openSheet('s1');
+  const next = pages.find(p => !read.has(p.dataset.p)) || pages[3];
+  next.scrollIntoView({behavior: reduceMotion ? 'auto' : 'smooth', block: 'start'});
+};
+$('#skipBtn').onclick = () => openSheet('s1');
+$('#refuseBtn').onclick = () => openSheet('s3');
+
+// Feuille de signature (Motion pour l'ouverture et les changements d'étape)
+const dlg = $('#dlg');
+function show(step) {
+  ['s1','s2','s3'].forEach(s => $('#' + s).hidden = s !== step);
+  if (!reduceMotion) animate('#' + step, {opacity: [0, 1], x: [12, 0]}, {duration: .25});
+}
+function openSheet(step) {
+  const skipped = 4 - read.size;
+  $('#skipNote').hidden = skipped === 0;
+  $('#skipCount').textContent = skipped === 1 ? '1 page non lue' : `${skipped} pages non lues`;
+  show(step);
+  dlg.showModal();
+  sizeCanvas();
+  if (!reduceMotion) animate('#sheet', {opacity: [0, 1], y: [40, 0]}, {type: 'spring', bounce: .2, duration: .45});
+}
+dlg.addEventListener('click', e => { if (e.target === dlg || e.target.closest('[data-close]')) dlg.close(); });
+
+// Zone de dessin
+const cv = $('#cv'), ctx = cv.getContext('2d');
+let drawing = false, hasInk = false, last;
+function sizeCanvas() {
+  const r = cv.getBoundingClientRect(), d = devicePixelRatio || 1;
+  if (!r.width) return;
+  const img = hasInk ? cv.toDataURL() : null;
+  cv.width = r.width * d; cv.height = r.height * d;
+  ctx.scale(d, d); ctx.lineCap = ctx.lineJoin = 'round'; ctx.strokeStyle = '#1B2FB3'; ctx.lineWidth = 2.6;
+  if (img) { const i = new Image(); i.onload = () => ctx.drawImage(i, 0, 0, r.width, r.height); i.src = img; }
+}
+const pos = e => { const r = cv.getBoundingClientRect(); return {x: e.clientX - r.left, y: e.clientY - r.top}; };
+cv.addEventListener('pointerdown', e => { drawing = true; last = pos(e); cv.setPointerCapture(e.pointerId); $('#ph').hidden = true; });
+cv.addEventListener('pointermove', e => {
+  if (!drawing) return;
+  const p = pos(e);
+  ctx.beginPath(); ctx.moveTo(last.x, last.y); ctx.lineTo(p.x, p.y); ctx.stroke();
+  last = p; hasInk = true; check();
+});
+cv.addEventListener('pointerup', () => drawing = false);
+$('#clear').onclick = () => { ctx.clearRect(0, 0, cv.width, cv.height); hasInk = false; $('#ph').hidden = false; check(); };
+
+let mode = 'draw';
+document.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => {
+  mode = b.dataset.tab;
+  document.querySelectorAll('[data-tab]').forEach(x => x.setAttribute('aria-selected', x === b));
+  $('#tab-draw').hidden = mode !== 'draw'; $('#tab-type').hidden = mode !== 'type';
+  if (mode === 'draw') sizeCanvas();
+  check();
+});
+$('#fullname').oninput = e => { $('#typed').textContent = e.target.value || ' '; check(); };
+$('#approve').onchange = check;
+function check() {
+  const signed = mode === 'type' ? $('#fullname').value.trim().length > 1 : hasInk;
+  const ok = $('#approve').checked && signed && $('#fullname').value.trim();
+  $('#toOtp').disabled = !ok;
+  $('#why').hidden = ok;
+}
+$('#toOtp').onclick = () => { show('s2'); $('#otp input').focus(); };
+$('#back').onclick = () => show('s1');
+
+// Code de vérification
+const boxes = [...document.querySelectorAll('#otp input')];
+boxes.forEach((b, i) => {
+  b.addEventListener('input', () => { b.value = b.value.replace(/\D/g, ''); if (b.value && boxes[i + 1]) boxes[i + 1].focus(); $('#confirm').disabled = boxes.some(x => !x.value); });
+  b.addEventListener('keydown', e => { if (e.key === 'Backspace' && !b.value && boxes[i - 1]) boxes[i - 1].focus(); });
+});
+
+$('#sendRefuse').onclick = () => { dlg.close(); toast('Refus envoyé à Aïcha Kouassi'); document.querySelector('.actions').hidden = true; };
+
+// Signature posée : moment GSAP orchestré
+$('#confirm').onclick = () => {
+  const name = $('#fullname').value.trim(), place = $('#place').value.trim() || 'Abidjan';
+  const sig = mode === 'draw' ? `<img class="sigimg" src="${cv.toDataURL()}" alt="Signature de ${name}">` : `<span class="sigtxt">${name.replace(/</g, '')}</span>`;
+  dlg.close();
+  document.querySelector('.actions').hidden = true;
+  const zone = $('#zone');
+  zone.classList.add('signed');
+  zone.innerHTML = `<div class="stamp">Lu et approuvé<small>${place}, le 8 décembre 2026</small></div>${sig}<div class="proof">${name}, signé électroniquement le 08/12/2026 à 14:32<br>Réf. SS-2026-04813</div>`;
+  document.querySelector('.col').style.paddingBottom = '440px';
+  zone.scrollIntoView({behavior: reduceMotion ? 'auto' : 'smooth', block: 'start'});
+  const done = $('#done');
+  if (reduceMotion || !window.gsap) { done.style.transform = 'none'; return; }
+  const ok = $('#okpath'), len = ok.getTotalLength();
+  gsap.set(ok, {strokeDasharray: len, strokeDashoffset: len});
+  gsap.timeline({delay: .6})
+    .from('.zone .stamp', {scale: 1.8, opacity: 0, rotate: -14, duration: .35, ease: 'power3.in'})
+    .to('.page[data-p="4"]', {x: 3, duration: .05, yoyo: true, repeat: 3}, '>-0.02')
+    .from('.zone .sigimg, .zone .sigtxt', {clipPath: 'inset(0 100% 0 0)', duration: .9, ease: 'power1.inOut'}, '+=0.1')
+    .from('.zone .proof', {opacity: 0, y: 4, duration: .4})
+    .to(done, {y: 0, duration: .55, ease: 'power3.out'}, '+=0.3')
+    .to(ok, {strokeDashoffset: 0, duration: .45, ease: 'power2.out'});
+};
+addEventListener('resize', () => dlg.open && mode === 'draw' && sizeCanvas());
+</script>
+</body>
+</html>

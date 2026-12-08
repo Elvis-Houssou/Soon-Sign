@@ -1,0 +1,302 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Nouveau document</title>
+<link rel="icon" href="../branding/icone-app.svg">
+<link rel="stylesheet" href="styles.css">
+<style>
+  .steps{display:flex;gap:6px;margin-bottom:28px;flex-wrap:wrap;list-style:none}
+  .steps li{display:flex;align-items:center;gap:8px;color:var(--gris);font-weight:600;font-size:.9rem;padding-right:14px}
+  .steps li span{width:26px;height:26px;border-radius:50%;border:1.5px solid var(--trait);display:grid;place-items:center;font-size:.8rem;background:#fff}
+  .steps li[aria-current="step"]{color:var(--graphite)}
+  .steps li[aria-current="step"] span{background:var(--brand);border-color:var(--brand);color:#fff}
+  .steps li.done span{background:var(--brand-soft);border-color:var(--brand-soft);color:var(--brand)}
+  .stage{max-width:980px}
+  .stage>section[hidden]{display:none}
+  .nav-btns{display:flex;justify-content:space-between;margin-top:24px;gap:12px}
+
+  /* Étape 1 */
+  .choose{display:grid;grid-template-columns:1.4fr 1fr;gap:20px}
+  .cam{background:#14161F;border-radius:12px;overflow:hidden;position:relative;aspect-ratio:4/3.4;perspective:900px}
+  .cam .table-bg{position:absolute;inset:0;background:radial-gradient(circle at 40% 30%,#3a3328,#1d1a15 70%)}
+  .cam svg.detect{position:absolute;inset:0;width:100%;height:100%}
+  .cam .tag{position:absolute;left:50%;top:14px;transform:translateX(-50%);background:rgba(0,0,0,.55);color:#fff;font-size:.82rem;padding:6px 12px;border-radius:999px;display:flex;gap:6px;align-items:center}
+  .cam .tag i{width:8px;height:8px;border-radius:50%;background:#F59E0B}
+  .cam .tag.ok i{background:#22C55E}
+  .cam .controls{position:absolute;left:0;right:0;bottom:16px;display:flex;justify-content:center;align-items:center;gap:28px}
+  .shutter{width:66px;height:66px;border-radius:50%;border:4px solid #fff;background:rgba(255,255,255,.25);cursor:pointer}
+  .shutter:active{transform:scale(.94)}
+  .cam .flash{position:absolute;inset:0;background:#fff;opacity:0;pointer-events:none}
+  .cam .ctl{color:#fff;background:rgba(255,255,255,.14);border:0;border-radius:999px;padding:8px 14px;font-weight:600;cursor:pointer}
+  .shots{display:flex;gap:10px;margin-top:12px;min-height:92px;align-items:center;flex-wrap:wrap}
+  .shot{width:64px;aspect-ratio:1/1.35;background:#fff;border:1px solid var(--trait);border-radius:4px;position:relative;padding:8px 7px}
+  .shot i{display:block;height:2px;background:var(--trait);margin-bottom:4px}
+  .shot b{position:absolute;bottom:-9px;left:50%;transform:translateX(-50%);background:var(--graphite);color:#fff;font-size:.7rem;border-radius:999px;padding:0 7px}
+  .drop{border:2px dashed var(--trait);border-radius:12px;background:#fff;display:grid;place-items:center;text-align:center;padding:28px;gap:10px;align-content:center}
+  .drop svg{width:34px;height:34px;color:var(--brand);margin:0 auto}
+  .or{display:flex;align-items:center;gap:10px;color:var(--gris);font-size:.85rem;margin:14px 0}
+  .or::before,.or::after{content:"";flex:1;height:1px;background:var(--trait)}
+
+  /* Étape 2 */
+  .signer{display:grid;grid-template-columns:28px 1.1fr 1.3fr 1fr 130px 36px;gap:10px;align-items:center;padding:12px 16px;border-bottom:1px solid var(--trait-2)}
+  .signer .num{width:26px;height:26px;border-radius:50%;background:var(--brand-soft);color:var(--brand);display:grid;place-items:center;font-weight:700;font-size:.8rem}
+  .seg{display:inline-flex;background:var(--papier);border-radius:8px;padding:4px;gap:2px}
+  .seg button{border:0;background:none;padding:8px 14px;border-radius:6px;font-weight:600;color:var(--gris);cursor:pointer}
+  .seg button[aria-pressed="true"]{background:#fff;color:var(--graphite);box-shadow:0 1px 3px rgba(0,0,0,.08)}
+  .opts{display:grid;grid-template-columns:1fr 1fr;gap:20px;margin-top:20px}
+  .opt{padding:18px}
+  .opt h3{margin-bottom:4px}
+  .opt .seg{margin-top:12px}
+  .opt .hint{margin-top:8px}
+
+  /* Étape 3 */
+  .place{display:grid;grid-template-columns:320px 1fr;gap:24px;align-items:start}
+  .radio{display:flex;gap:12px;align-items:flex-start;padding:16px;border:1.5px solid var(--trait);border-radius:10px;background:#fff;cursor:pointer;margin-bottom:10px}
+  .radio:has(input:checked){border-color:var(--brand);background:var(--brand-soft)}
+  .radio input{accent-color:var(--brand);margin-top:4px;width:18px;height:18px}
+  .chips{display:grid;gap:8px;margin-top:6px}
+  .chip{display:flex;align-items:center;gap:8px;border:1.5px solid var(--c);color:var(--c);background:#fff;border-radius:6px;padding:8px 10px;font-weight:600;font-size:.88rem;cursor:grab;width:max-content;touch-action:none}
+  .preview{background:#E9EBF1;border-radius:12px;padding:24px;display:grid;justify-items:center}
+  .preview .page{width:min(420px,100%);font-size:7.5px}
+  .preview .ln{height:5px;background:#EEF0F5;border-radius:3px;margin-bottom:8px}
+  .slot{position:absolute;border:1.5px dashed var(--c);background:color-mix(in srgb,var(--c) 10%,transparent);color:var(--c);border-radius:4px;display:grid;place-items:center;font-weight:600;font-size:10px;text-align:center}
+  .toggle{display:flex;align-items:center;gap:10px;margin-top:14px;font-size:.9rem}
+  .toggle input{width:18px;height:18px;accent-color:var(--brand)}
+
+  /* Étape 4 */
+  .recap{display:grid;grid-template-columns:1fr 1fr;gap:20px}
+  .recap .panel{padding:20px;display:grid;gap:14px;align-content:start}
+  .linkbox{display:flex;gap:8px}
+  .linkbox .input{font-size:.85rem;color:var(--gris)}
+
+  @media (max-width:900px){.choose,.opts,.place,.recap{grid-template-columns:1fr}.signer{grid-template-columns:28px 1fr 36px}.signer .wide{grid-column:2/3}}
+</style>
+</head>
+<body>
+<div class="shell">
+  <aside class="side" data-active="none"></aside>
+  <main class="main">
+    <div class="top"><div><h1>Nouveau document</h1><p class="muted">Contrat de prestation 2027</p></div><a class="btn quiet" href="tableau-de-bord.html">Enregistrer en brouillon</a></div>
+
+    <ol class="steps" id="steps">
+      <li aria-current="step"><span>1</span>Document</li>
+      <li><span>2</span>Signataires</li>
+      <li><span>3</span>Emplacement</li>
+      <li><span>4</span>Envoi</li>
+    </ol>
+
+    <div class="stage">
+      <!-- 1. Document -->
+      <section data-step="1">
+        <div class="choose">
+          <div>
+            <div class="cam" id="cam">
+              <div class="table-bg"></div>
+                            <svg class="detect" viewBox="0 0 400 340" preserveAspectRatio="none" aria-hidden="true"><g id="paper"></g><polygon id="quad" points="70,30 330,30 340,320 60,320" fill="rgba(27,47,179,.12)" stroke="#5B7BFF" stroke-width="3" stroke-linejoin="round"/></svg>
+              <div class="tag" id="tag"><i></i><span>Recherche du document…</span></div>
+              <div class="flash" id="flash"></div>
+              <div class="controls">
+                <button class="ctl" type="button">Flash auto</button>
+                <button class="shutter" id="shutter" type="button" aria-label="Prendre la photo"></button>
+                <button class="ctl" type="button">Noir et blanc</button>
+              </div>
+            </div>
+            <div class="shots" id="shots" aria-live="polite"><p class="hint">Les pages capturées apparaissent ici. Vous pourrez les réordonner ou les supprimer.</p></div>
+          </div>
+          <div>
+            <div class="drop">
+              <span data-icon="up"></span>
+              <h2>Importer un fichier</h2>
+              <p class="hint">PDF, Word, JPG ou PNG, jusqu'à 25 Mo.<br>Glissez-le ici ou</p>
+              <button class="btn ghost" type="button" onclick="addShot(4)">Choisir un fichier</button>
+            </div>
+            <div class="or">ou</div>
+            <div class="drop" style="padding:20px"><h2>Depuis le coffre-fort</h2><p class="hint">Réutiliser un document ou un modèle déjà enregistré.</p><button class="btn ghost" type="button">Parcourir</button></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 2. Signataires -->
+      <section data-step="2" hidden>
+        <div class="panel" id="signers">
+          <div class="signer"><span class="num">1</span><input class="input wide" value="Aïcha Kouassi" aria-label="Nom"><input class="input wide" value="a.kouassi@entreprise.ci" aria-label="Email"><input class="input wide" value="+225 07 08 12 34 56" aria-label="Téléphone"><select class="input wide" aria-label="Rôle"><option>Signe</option><option>Reçoit une copie</option></select><button class="btn quiet" type="button" aria-label="Retirer" data-icon="x"></button></div>
+          <div class="signer"><span class="num">2</span><input class="input wide" value="Koffi Yao" aria-label="Nom"><input class="input wide" value="koffi.yao@gmail.com" aria-label="Email"><input class="input wide" value="+225 05 44 98 21 10" aria-label="Téléphone"><select class="input wide" aria-label="Rôle"><option>Signe</option><option>Reçoit une copie</option></select><button class="btn quiet" type="button" aria-label="Retirer" data-icon="x"></button></div>
+          <div style="padding:12px 16px"><button class="btn quiet" type="button" data-icon="plus" id="addSigner">Ajouter un signataire</button></div>
+        </div>
+        <div class="opts">
+          <div class="panel opt"><h3>Ordre de signature</h3><p class="hint">Dans l'ordre : chacun reçoit le document après la signature du précédent.</p>
+            <div class="seg" data-seg><button type="button" aria-pressed="true">Dans l'ordre</button><button type="button" aria-pressed="false">Tous en même temps</button></div></div>
+          <div class="panel opt"><h3>Niveau de signature</h3><p class="hint" id="lvlHint">Avancée : le signataire confirme avec un code reçu par email. Recommandé pour les contrats.</p>
+            <div class="seg" data-seg id="lvl"><button type="button" aria-pressed="false" data-h="Simple : le lien reçu par email suffit. Pour les documents internes et courants.">Simple</button><button type="button" aria-pressed="true" data-h="Avancée : le signataire confirme avec un code reçu par email. Recommandé pour les contrats.">Avancée</button></div></div>
+        </div>
+      </section>
+
+      <!-- 3. Emplacement -->
+      <section data-step="3" hidden>
+        <div class="place">
+          <div>
+            <label class="radio"><input type="radio" name="pl" value="auto" checked><span><b>Automatique</b><br><span class="small muted">La signature et « Lu et approuvé » se placent en bas de la dernière page, côte à côte s'il y a plusieurs signataires.</span></span></label>
+            <label class="radio"><input type="radio" name="pl" value="manual"><span><b>Je choisis l'emplacement</b><br><span class="small muted">Glissez la zone de chaque signataire sur la page.</span></span></label>
+            <div class="chips" id="chips" hidden>
+              <div class="chip" style="--c:#0E7490" data-who="Aïcha Kouassi">Aïcha Kouassi</div>
+              <div class="chip" style="--c:#C2410C" data-who="Koffi Yao">Koffi Yao</div>
+            </div>
+            <label class="toggle"><input type="checkbox" id="paraphe"> Paraphe sur chaque page</label>
+          </div>
+          <div class="preview">
+            <div class="page" id="lastPage">
+              <p style="font-weight:700;font-size:1.3em;margin-bottom:1.2em">Page 4 sur 4</p>
+              <div class="ln"></div><div class="ln"></div><div class="ln" style="width:80%"></div><div class="ln"></div><div class="ln" style="width:65%"></div><div class="ln"></div><div class="ln" style="width:40%"></div>
+              <div id="slots"></div>
+              <span class="pn">4 / 4</span>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 4. Envoi -->
+      <section data-step="4" hidden>
+        <div class="recap">
+          <div class="panel">
+            <div class="field"><label for="msg">Message aux signataires</label><textarea class="input" id="msg" rows="4">Bonjour Koffi, voici le contrat de prestation pour 2027, comme convenu. Bonne lecture.</textarea></div>
+            <div class="field"><label for="exp">À signer avant le</label><input class="input" id="exp" type="date" value="2026-12-22"></div>
+            <label class="toggle"><input type="checkbox" checked> Relancer automatiquement tous les 3 jours</label>
+            <div class="field"><label for="fold">Classer dans le coffre-fort</label><select class="input" id="fold"><option>Contrats clients</option><option>Ressources humaines</option><option>Fournisseurs</option><option>Juridique</option></select></div>
+          </div>
+          <div class="panel">
+            <h3>Récapitulatif</h3>
+            <dl class="small" style="display:grid;grid-template-columns:auto 1fr;gap:8px 16px"><dt class="muted">Document</dt><dd>Contrat de prestation 2027, 4 pages</dd><dt class="muted">Signataires</dt><dd>Aïcha Kouassi, puis Koffi Yao</dd><dt class="muted">Niveau</dt><dd id="recLvl">Avancée, code par email</dd><dt class="muted">Emplacement</dt><dd id="recPl">Bas de la dernière page</dd></dl>
+            <div class="field" style="margin-top:6px"><label>Lien de signature</label>
+              <div class="linkbox"><input class="input" readonly value="lesmetis.soonsign.ci/s/Xk7…" aria-label="Lien de signature"><button class="btn ghost" type="button" onclick="toast('Lien copié, vous pouvez le coller dans WhatsApp')">Copier</button></div>
+              <p class="hint">Les signataires le reçoivent aussi par email. Vous pouvez le partager par WhatsApp ou SMS.</p></div>
+          </div>
+        </div>
+      </section>
+
+      <div class="nav-btns">
+        <button class="btn ghost" id="prev" type="button" hidden>Retour</button>
+        <span></span>
+        <button class="btn" id="next" type="button" disabled>Continuer</button>
+      </div>
+    </div>
+  </main>
+</div>
+<script src="https://cdn.jsdelivr.net/npm/gsap@3.13.0/dist/gsap.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/gsap@3.13.0/dist/Draggable.min.js"></script>
+<script src="app.js"></script>
+<script type="module">
+import { animate } from 'https://cdn.jsdelivr.net/npm/motion@12/+esm';
+const $ = s => document.querySelector(s);
+let step = 1, pages = 0;
+
+// Étape 1 : la caméra trouve le document puis on capture.
+const P = [[138,52],[296,66],[312,262],[110,282]];
+{
+  const lerp = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+  let g = `<polygon points="${P.join(' ')}" fill="#F4F2EC"/>`;
+  for (let i = 0; i < 12; i++) {
+    const t = .12 + i * .065, a = lerp(lerp(P[0], P[3], t), lerp(P[1], P[2], t), .12), b = lerp(lerp(P[0], P[3], t), lerp(P[1], P[2], t), i % 4 === 3 ? .55 : .88);
+    g += `<line x1="${a[0]}" y1="${a[1]}" x2="${b[0]}" y2="${b[1]}" stroke="#C9C6BD" stroke-width="3" stroke-linecap="round"/>`;
+  }
+  $('#paper').innerHTML = g;
+}
+if (!reduceMotion) {
+  gsap.timeline({delay: .6})
+    .to('#quad', {attr: {points: P.join(' ')}, duration: 1.2, ease: 'power3.inOut'})
+    .add(() => { $('#tag').classList.add('ok'); $('#tag span').textContent = 'Document détecté'; });
+} else { $('#quad').setAttribute('points', P.join(' ')); $('#tag').classList.add('ok'); $('#tag span').textContent = 'Document détecté'; }
+
+window.addShot = (n = 1) => {
+  const box = $('#shots');
+  if (!pages) box.innerHTML = '';
+  for (let k = 0; k < n; k++) {
+    pages++;
+    const s = document.createElement('div');
+    s.className = 'shot';
+    s.innerHTML = '<i></i><i></i><i style="width:70%"></i><i></i><i style="width:50%"></i><b>' + pages + '</b>';
+    box.append(s);
+    if (!reduceMotion) animate(s, {opacity: [0, 1], scale: [.6, 1], y: [-30, 0]}, {type: 'spring', bounce: .35, duration: .5, delay: k * .08});
+  }
+  $('#next').disabled = false;
+  $('#next').textContent = `Continuer avec ${pages} page${pages > 1 ? 's' : ''}`;
+};
+$('#shutter').onclick = () => {
+  if (!reduceMotion) gsap.fromTo('#flash', {opacity: .9}, {opacity: 0, duration: .4});
+  addShot();
+};
+
+// Navigation entre étapes
+function go(n) {
+  step = n;
+  document.querySelectorAll('[data-step]').forEach(s => s.hidden = +s.dataset.step !== n);
+  document.querySelectorAll('#steps li').forEach((li, i) => {
+    li.toggleAttribute('aria-current', i + 1 === n); if (i + 1 === n) li.setAttribute('aria-current', 'step');
+    li.classList.toggle('done', i + 1 < n);
+  });
+  $('#prev').hidden = n === 1;
+  $('#next').disabled = n === 1 && !pages;
+  $('#next').textContent = n === 4 ? 'Envoyer pour signature' : n === 1 && pages ? `Continuer avec ${pages} page${pages > 1 ? 's' : ''}` : 'Continuer';
+  if (n === 3) renderSlots();
+  if (!reduceMotion) animate(`[data-step="${n}"]`, {opacity: [0, 1], x: [16, 0]}, {duration: .3});
+}
+$('#next').onclick = () => {
+  if (step < 4) return go(step + 1);
+  $('#next').disabled = true;
+  toast('Document envoyé à Aïcha Kouassi, puis à Koffi Yao');
+  setTimeout(() => location.href = 'tableau-de-bord.html', 1800);
+};
+$('#prev').onclick = () => go(step - 1);
+
+// Étape 2
+document.querySelectorAll('[data-seg]').forEach(g => g.addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  g.querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', x === b));
+  if (g.id === 'lvl') { $('#lvlHint').textContent = b.dataset.h; $('#recLvl').textContent = b.textContent === 'Simple' ? 'Simple, lien par email' : 'Avancée, code par email'; }
+}));
+$('#addSigner').onclick = () => {
+  const rows = document.querySelectorAll('.signer'), n = rows.length + 1;
+  const r = rows[0].cloneNode(true);
+  r.querySelector('.num').textContent = n;
+  r.querySelectorAll('input').forEach(i => i.value = '');
+  r.querySelector('input').placeholder = 'Nom complet';
+  rows[rows.length - 1].after(r);
+  if (!reduceMotion) animate(r, {opacity: [0, 1], height: [0, r.offsetHeight]}, {duration: .25});
+  r.querySelector('input').focus();
+};
+$('#signers').addEventListener('click', e => { const x = e.target.closest('[aria-label="Retirer"]'); if (x && document.querySelectorAll('.signer').length > 1) x.closest('.signer').remove(); });
+
+// Étape 3 : automatique ou glisser-déposer (GSAP Draggable)
+const slotsBox = () => $('#slots');
+function renderSlots() {
+  const manual = document.querySelector('input[name="pl"]:checked').value === 'manual';
+  $('#chips').hidden = !manual;
+  $('#recPl').textContent = manual ? 'Choisi manuellement' : 'Bas de la dernière page';
+  if (manual) { slotsBox().innerHTML = ''; return; }
+  slotsBox().innerHTML = `
+    <div class="slot" style="--c:#0E7490;left:8%;bottom:10%;width:38%;height:15%">Lu et approuvé<br>Aïcha Kouassi</div>
+    <div class="slot" style="--c:#C2410C;right:8%;bottom:10%;width:38%;height:15%">Lu et approuvé<br>Koffi Yao</div>`;
+  if (!reduceMotion) gsap.from('#slots .slot', {opacity: 0, y: 10, stagger: .1, duration: .35});
+}
+document.querySelectorAll('input[name="pl"]').forEach(r => r.onchange = renderSlots);
+$('#paraphe').onchange = e => toast(e.target.checked ? 'Un paraphe sera demandé en bas de chaque page' : 'Paraphe désactivé');
+gsap.registerPlugin(Draggable);
+document.querySelectorAll('.chip').forEach(ch => Draggable.create(ch, {
+  onRelease() {
+    const page = $('#lastPage').getBoundingClientRect(), r = this.target.getBoundingClientRect();
+    const cx = r.left + r.width / 2, cy = r.top + r.height / 2;
+    if (cx > page.left && cx < page.right && cy > page.top && cy < page.bottom) {
+      const w = page.width * .36, h = page.height * .13;
+      const left = Math.min(Math.max(cx - page.left - w / 2, 0), page.width - w), top = Math.min(Math.max(cy - page.top - h / 2, 0), page.height - h);
+      slotsBox().querySelector(`[data-who="${ch.dataset.who}"]`)?.remove();
+      slotsBox().insertAdjacentHTML('beforeend', `<div class="slot" data-who="${ch.dataset.who}" style="--c:${getComputedStyle(ch).getPropertyValue('--c')};left:${left}px;top:${top}px;width:${w}px;height:${h}px">Lu et approuvé<br>${ch.dataset.who}</div>`);
+      const s = slotsBox().lastElementChild;
+      if (!reduceMotion) gsap.from(s, {scale: .8, opacity: 0, duration: .25, ease: 'back.out(2)'});
+    }
+    gsap.to(this.target, {x: 0, y: 0, duration: .3});
+  }
+}));
+go(1);
+</script>
+</body>
+</html>

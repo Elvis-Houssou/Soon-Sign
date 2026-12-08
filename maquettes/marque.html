@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Personnaliser la marque</title>
+<link rel="icon" href="../branding/icone-app.svg">
+<link rel="stylesheet" href="styles.css">
+<style>
+  .grid{display:grid;grid-template-columns:minmax(0,1fr) 400px;gap:28px;align-items:start}
+  .form{padding:24px;display:grid;gap:22px}
+  .form section{display:grid;gap:14px}
+  .form section+section{border-top:1px solid var(--trait);padding-top:22px}
+  .colors{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+  .colors button{width:36px;height:36px;border-radius:50%;border:2px solid #fff;box-shadow:0 0 0 1px var(--trait);cursor:pointer}
+  .colors button[aria-pressed="true"]{box-shadow:0 0 0 2px var(--graphite)}
+  .colors input[type=color]{width:44px;height:36px;border:1px solid var(--trait);border-radius:8px;background:#fff;padding:3px;cursor:pointer}
+  .warn{font-size:.85rem;color:var(--alerte);background:#FBEFE6;border-radius:6px;padding:8px 10px}
+  .logo-up{display:flex;align-items:center;gap:16px}
+  .logo-up .lg{width:64px;height:64px}
+  .addr{display:flex;align-items:center;border:1px solid var(--trait);border-radius:var(--r);background:#fff;overflow:hidden}
+  .addr input{border:0;padding:11px 4px 11px 13px;flex:1;min-width:0;outline:none;text-align:right}
+  .addr span{padding-right:13px;color:var(--gris)}
+  .addr:focus-within{border-color:var(--brand);box-shadow:0 0 0 3px var(--brand-soft)}
+  .locked{display:flex;justify-content:space-between;align-items:center;gap:12px;color:var(--gris);font-size:.9rem}
+  .pill{font-size:.75rem;font-weight:600;background:#F1EAFA;color:var(--tampon);border-radius:999px;padding:2px 9px;white-space:nowrap}
+  .pv{position:sticky;top:20px;display:grid;gap:14px}
+  .pv h2{font-size:1rem}
+  .phone{width:300px;margin:0 auto;border:10px solid var(--graphite);border-radius:36px;overflow:hidden;background:#E9EBF1;height:480px;position:relative}
+  .phone .hd{background:#fff;padding:12px 14px;display:flex;align-items:center;gap:8px;font-weight:800;letter-spacing:-.03em;font-size:.92rem;border-bottom:1px solid var(--trait)}
+  .phone .hd span:first-child{width:24px;height:24px;flex:none}
+  .phone .bd{padding:14px;display:grid;gap:10px}
+  .phone .card{background:#fff;border-radius:10px;padding:12px;font-size:.8rem}
+  .phone .card b{display:block;font-size:1rem;margin-top:4px}
+  .phone .page{font-size:4px;padding:10%}
+  .phone .act{position:absolute;left:0;right:0;bottom:0;background:#fff;padding:10px;display:flex;gap:6px}
+  .phone .act .btn{flex:1;padding:9px;font-size:.8rem}
+  .mail{background:#fff;border:1px solid var(--trait);border-radius:10px;overflow:hidden;font-size:.85rem}
+  .mail .mt{background:var(--brand);color:#fff;padding:12px 14px;font-weight:700;display:flex;gap:8px;align-items:center}
+  .mail .mt span:first-child{width:22px;height:22px}
+  .mail .mb{padding:14px}
+  .mail .from{color:var(--gris);font-size:.78rem;padding:8px 14px;border-bottom:1px solid var(--trait)}
+  .endorse{display:flex;align-items:center;gap:6px;color:var(--gris);font-size:.75rem;margin-top:10px}
+  .endorse span{width:14px;height:14px}
+  @media (max-width:1100px){.grid{grid-template-columns:1fr}.pv{position:static}}
+</style>
+</head>
+<body>
+<div class="shell">
+  <aside class="side" data-active="brand"></aside>
+  <main class="main">
+    <div class="top"><div><h1>Marque</h1><p class="muted">Ce que voient vos collaborateurs et les personnes à qui vous envoyez des documents.</p></div><button class="btn" id="save" type="button">Enregistrer la marque</button></div>
+    <div class="grid">
+      <form class="panel form" onsubmit="return false">
+        <section>
+          <div class="field"><label for="name">Nom de la plateforme</label><input class="input" id="name"><p class="hint">Affiché dans l'application et dans les emails. Exemple : « Les Métis Sign ».</p></div>
+          <div class="field"><label>Logo</label>
+            <div class="logo-up"><span class="lg" id="lgPrev"></span><div><button class="btn ghost" type="button" onclick="toast('Maquette : import du logo')">Importer un logo</button><p class="hint" style="margin-top:6px">SVG ou PNG carré, 512 px minimum. Sans logo, nous affichons vos initiales.</p></div></div></div>
+          <div class="field" style="max-width:200px"><label for="mono">Initiales</label><input class="input" id="mono" maxlength="3"></div>
+        </section>
+        <section>
+          <div class="field"><label>Couleur principale</label>
+            <div class="colors" id="colors" role="group" aria-label="Couleurs proposées"></div>
+            <p class="hint">Boutons, liens et en-têtes d'emails. Le violet du cachet « Lu et approuvé » et le vert « Signé » ne changent pas.</p>
+            <p class="warn" id="warn" hidden>Cette couleur est trop claire : le texte blanc des boutons serait difficile à lire. Choisissez une teinte plus foncée.</p></div>
+        </section>
+        <section>
+          <div class="field"><label for="sub">Adresse de la plateforme</label><div class="addr"><input id="sub" aria-label="Sous-domaine"><span>.soonsign.ci</span></div><p class="hint">Lettres minuscules, chiffres et tirets.</p></div>
+          <div class="locked"><span>Utiliser votre propre domaine (ex. sign.lesmetis.ci)</span><span class="pill">Plan Business</span></div>
+          <div class="locked"><span>Envoyer les emails depuis votre domaine</span><span class="pill">Plan Business</span></div>
+          <div class="locked"><span>Masquer la mention « avec soon sign »</span><span class="pill">Plan Entreprise</span></div>
+        </section>
+      </form>
+
+      <div class="pv" id="pv" aria-label="Aperçu en direct">
+        <h2>Aperçu</h2>
+        <div class="phone">
+          <div class="hd"><span data-t-logo></span><span data-t="app"></span></div>
+          <div class="bd">
+            <div class="card">Aïcha Kouassi vous demande de signer<b>Contrat de prestation 2027</b></div>
+            <div class="page"><p class="ttl">Contrat de prestation</p><p></p></div>
+          </div>
+          <div class="act"><button class="btn ghost" type="button">Passer et signer</button><button class="btn" type="button">Page suivante</button></div>
+        </div>
+        <div class="mail">
+          <div class="from">De : <b data-t="app"></b> &lt;noreply@<span id="mailDom"></span>&gt;</div>
+          <div class="mt"><span data-t-logo></span><span data-t="app"></span></div>
+          <div class="mb"><b>Aïcha Kouassi vous invite à signer « Contrat de prestation 2027 »</b><p class="muted" style="margin-top:6px">Document de 4 pages, à signer avant le 22 décembre.</p><span class="btn" style="margin-top:12px;padding:9px 14px">Ouvrir le document</span>
+            <div class="endorse" data-t-endorse>avec <span></span><b>soon sign</b></div></div>
+        </div>
+      </div>
+    </div>
+  </main>
+</div>
+<script src="https://cdn.jsdelivr.net/npm/gsap@3.13.0/dist/gsap.min.js"></script>
+<script src="app.js"></script>
+<script>
+  // Aperçu en direct : on applique une copie de l'entreprise à la zone d'aperçu uniquement.
+  const pv = document.getElementById('pv');
+  pv.querySelector('.page p:last-child').textContent = 'Entre les soussignés : la société et le prestataire, il a été convenu ce qui suit. '.repeat(10);
+  pv.querySelector('.endorse span').innerHTML = SYMBOL();
+  const draft = {...tenant, key: tenant.key === 'soon' ? 'metis' : tenant.key};
+  if (tenant.key === 'soon') Object.assign(draft, TENANTS.metis);
+  const presets = ['#0F6B4F','#1B2FB3','#8C1D3A','#C2410C','#0E7490','#6D28D9','#171A26','#F5C518'];
+  const $ = id => document.getElementById(id);
+  $('name').value = draft.app; $('mono').value = draft.mono; $('sub').value = draft.url.split('.')[0];
+
+  function lum(hex) {
+    const c = hex.match(/\w\w/g).map(x => parseInt(x, 16) / 255).map(v => v <= .03928 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4);
+    return .2126 * c[0] + .7152 * c[1] + .0722 * c[2];
+  }
+  function render() {
+    applyTenant(draft, pv);
+    $('lgPrev').innerHTML = logoHTML(draft);
+    $('mailDom').textContent = draft.url.replace(/^[^.]+\./, '').includes('soonsign') ? 'soonsign.ci' : draft.url;
+    $('warn').hidden = (1.05) / (lum(draft.color) + .05) >= 4.5;
+    $('colors').innerHTML = presets.map(c => `<button type="button" style="background:${c}" aria-label="Couleur ${c}" aria-pressed="${c.toLowerCase() === draft.color.toLowerCase()}" data-c="${c}"></button>`).join('') +
+      `<label class="sr" for="custom">Couleur personnalisée</label><input type="color" id="custom" value="${draft.color}">`;
+    $('custom').oninput = e => { draft.color = e.target.value; render(); };
+  }
+  $('colors').addEventListener('click', e => { const b = e.target.closest('[data-c]'); if (b) { draft.color = b.dataset.c; render(); if (!reduceMotion) gsap.from('#pv .btn, #pv .mt', {filter: 'brightness(1.4)', duration: .4}); } });
+  $('name').oninput = e => { draft.app = e.target.value || ' '; render(); };
+  $('mono').oninput = e => { draft.mono = e.target.value.toUpperCase() || '?'; draft.key = 'custom'; render(); };
+  $('sub').oninput = e => { e.target.value = e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, ''); draft.url = `${e.target.value}.soonsign.ci`; render(); };
+  $('save').onclick = () => toast(`Marque enregistrée. ${draft.url} est à jour.`);
+  render();
+</script>
+</body>
+</html>

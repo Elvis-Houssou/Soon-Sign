@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Soon Sign — maquettes</title>
+<link rel="icon" href="../branding/icone-app.svg">
+<link rel="stylesheet" href="styles.css">
+<style>
+  .wrap{max-width:980px;margin:0 auto;padding:56px 24px 96px}
+  .head{display:flex;align-items:center;gap:14px}
+  .head .logo{width:48px;height:48px}
+  .head b{font-size:1.6rem;font-weight:800;letter-spacing:-.04em}
+  .lead{max-width:60ch;margin-top:20px;color:var(--gris);font-size:1.05rem}
+  .tenants{display:flex;flex-wrap:wrap;gap:8px;margin-top:28px}
+  .tenants button{border:1px solid var(--trait);background:var(--blanc);border-radius:999px;padding:9px 16px;font-weight:600;cursor:pointer;display:flex;gap:8px;align-items:center}
+  .tenants button span{width:12px;height:12px;border-radius:50%}
+  .tenants button[aria-pressed="true"]{border-color:var(--graphite);box-shadow:inset 0 0 0 1px var(--graphite)}
+  .group{margin-top:48px}
+  .group h2{margin-bottom:14px}
+  .list{display:grid;border-top:1px solid var(--trait)}
+  .list a{display:grid;grid-template-columns:1fr auto;gap:4px 24px;padding:18px 4px;border-bottom:1px solid var(--trait);text-decoration:none}
+  .list a:hover b{color:var(--brand)}
+  .list b{font-size:1.05rem}
+  .list .who{color:var(--gris);font-size:.85rem;grid-row:span 2;align-self:center}
+  .list p{color:var(--gris);font-size:.92rem}
+</style>
+</head>
+<body data-nomockbar>
+<div class="wrap">
+  <div class="head"><span class="logo" data-t-logo></span><b data-t="app"></b></div>
+  <p class="lead">Maquettes cliquables de la plateforme. Choisissez l'entreprise : tous les écrans prennent son nom, sa couleur et son logo, comme ce sera le cas en production.</p>
+  <div class="tenants" role="group" aria-label="Entreprise affichée" id="tenants"></div>
+
+  <div class="group">
+    <h2>Le parcours de signature</h2>
+    <div class="list">
+      <a href="signataire.html"><b>Signer un document</b><span class="who">Signataire, sur téléphone</span><p>Lecture ou passage direct, « Lu et approuvé », signature, code de vérification, document signé.</p></a>
+      <a href="nouveau.html"><b>Envoyer un document</b><span class="who">Collaborateur</span><p>Scan ou import, signataires, niveau de signature, emplacement de la signature, envoi.</p></a>
+    </div>
+  </div>
+
+  <div class="group">
+    <h2>L'espace entreprise</h2>
+    <div class="list">
+      <a href="connexion.html"><b>Connexion</b><span class="who">Collaborateur</span><p>Aux couleurs de l'entreprise, sur son sous-domaine.</p></a>
+      <a href="tableau-de-bord.html"><b>Tableau de bord</b><span class="who">Collaborateur</span><p>Documents en cours, à relancer, terminés.</p></a>
+      <a href="coffre-fort.html"><b>Coffre-fort documentaire</b><span class="who">Collaborateur</span><p>Dossiers, versions de chaque document, preuves, export.</p></a>
+      <a href="marque.html"><b>Personnaliser la marque</b><span class="who">Administrateur entreprise</span><p>Nom, couleur, logo, adresse, avec aperçu en direct.</p></a>
+    </div>
+  </div>
+
+  <div class="group">
+    <h2>Soon</h2>
+    <div class="list">
+      <a href="accueil.html"><b>Site Soon Sign</b><span class="who">Prospects</span><p>Présentation commerciale et demande de démo.</p></a>
+      <a href="admin.html"><b>Console Soon</b><span class="who">Équipe Soon</span><p>Entreprises clientes, abonnements, création d'un nouvel espace.</p></a>
+    </div>
+  </div>
+</div>
+<script src="app.js"></script>
+<script>
+  const box = document.getElementById('tenants');
+  box.innerHTML = Object.values(TENANTS).map(t => `<button type="button" data-k="${t.key}" aria-pressed="${t.key === tenant.key}"><span style="background:${t.color}"></span>${t.app}</button>`).join('');
+  box.addEventListener('click', e => {
+    const b = e.target.closest('button'); if (!b) return;
+    localStorage.setItem('tenant', b.dataset.k); location.reload();
+  });
+</script>
+</body>
+</html>

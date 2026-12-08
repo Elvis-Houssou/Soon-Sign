@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" role="img" aria-label="Soon Sign">
+  <rect width="100" height="100" rx="24" fill="#1B2FB3"/>
+  <path d="M68 31C61 22 36 22 36 37C36 51 64 48 64 63C64 79 37 79 30 69" fill="none" stroke="#FFFFFF" stroke-width="9" stroke-linecap="round"/>
+  <circle cx="77" cy="74" r="5.5" fill="#C9B2F2"/>
+</svg>

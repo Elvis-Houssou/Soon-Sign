@@ -1,0 +1,220 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Soon Sign : faites signer vos documents, même depuis un téléphone</title>
+<link rel="icon" href="../branding/icone-app.svg">
+<link rel="stylesheet" href="styles.css">
+<style>
+  :root{--brand:#1B2FB3}
+  body{font-size:16px}
+  .wrap{max-width:1160px;margin:0 auto;padding:0 28px}
+  .nav-top{display:flex;align-items:center;justify-content:space-between;padding:20px 0}
+  .brand{display:flex;align-items:center;gap:10px;font-weight:800;letter-spacing:-.04em;font-size:1.3rem;text-decoration:none}
+  .brand span:first-child{width:36px;height:36px}
+  .nav-top nav{display:flex;gap:22px;align-items:center}
+  .nav-top nav a:not(.btn){text-decoration:none;color:var(--gris);font-weight:500}
+  .hero{display:grid;grid-template-columns:1fr 1fr;gap:48px;align-items:center;padding:56px 0 96px}
+  .hero h1{font-size:clamp(2.5rem,5.4vw,4.4rem);font-weight:800;letter-spacing:-.045em;line-height:1}
+  .hero .lead{font-size:1.15rem;color:var(--gris);max-width:44ch;margin-top:22px}
+  .hero .cta{display:flex;gap:10px;margin-top:30px;flex-wrap:wrap}
+  .demo{background:#E9EBF1;border-radius:20px;padding:36px 40px;position:relative}
+  .demo .page{font-size:9px;max-width:400px;margin:0 auto}
+  .demo .ln{height:6px;background:#EEF0F5;border-radius:3px;margin-bottom:9px}
+  .demo .foot{position:absolute;right:9%;bottom:9%;width:58%;height:26%}
+  .demo .stamp{position:absolute;left:0;top:0;border:2px solid var(--tampon);color:var(--tampon);border-radius:4px;padding:5px 9px;transform:rotate(-4deg);font-weight:700;font-size:11px;line-height:1.3}
+  .demo .stamp small{display:block;font-weight:500;font-size:9px}
+  .demo svg.sig{position:absolute;right:0;top:22%;width:78%;overflow:visible}
+  .demo .proof{position:absolute;left:0;right:0;bottom:0;border-top:1px solid var(--trait);padding-top:4px;font-size:8px;color:var(--gris)}
+  .demo .done{position:absolute;left:24px;bottom:24px;background:#fff;border-radius:999px;padding:8px 14px 8px 10px;display:flex;gap:8px;align-items:center;font-weight:600;font-size:.9rem;box-shadow:0 10px 24px -12px rgba(23,26,38,.4)}
+  .demo .done i{width:22px;height:22px;border-radius:50%;background:var(--valide);display:grid;place-items:center}
+  .demo .done svg{width:14px;height:14px;stroke:#fff}
+  .demo .replay{position:absolute;right:16px;top:14px;font-size:.8rem}
+  section.block{padding:96px 0;border-top:1px solid var(--trait)}
+  section.block h2{font-size:clamp(1.8rem,3.4vw,2.6rem);font-weight:800;letter-spacing:-.035em;line-height:1.05;max-width:20ch}
+  .sub{color:var(--gris);max-width:58ch;margin-top:14px;font-size:1.05rem}
+  .how{display:grid;grid-template-columns:repeat(3,1fr);gap:40px;margin-top:48px;list-style:none;counter-reset:s}
+  .how li{counter-increment:s;border-top:2px solid var(--graphite);padding-top:18px}
+  .how li::before{content:counter(s);font-weight:800;font-size:2.2rem;letter-spacing:-.04em;color:var(--brand);display:block;line-height:1;margin-bottom:14px}
+  .how h3{font-size:1.15rem}
+  .how p{color:var(--gris);margin-top:6px}
+  .proof-grid{display:grid;grid-template-columns:1fr 1fr;gap:48px;margin-top:40px;align-items:start}
+  .proof-list{list-style:none;display:grid;gap:0}
+  .proof-list li{display:grid;grid-template-columns:28px 1fr;gap:12px;padding:14px 0;border-bottom:1px solid var(--trait)}
+  .proof-list svg{width:22px;height:22px;color:var(--valide)}
+  .cert{background:#fff;border:1px solid var(--trait);border-radius:6px;padding:28px;font-size:.85rem;box-shadow:0 24px 48px -32px rgba(23,26,38,.35)}
+  .cert h3{display:flex;gap:8px;align-items:center;font-size:1rem}
+  .cert h3 svg{width:20px;height:20px;color:var(--valide)}
+  .cert dl{display:grid;grid-template-columns:auto 1fr;gap:6px 16px;margin-top:16px}
+  .cert dt{color:var(--gris)}
+  .cert code{font-size:.78rem}
+  .wl{display:grid;grid-template-columns:1fr 1fr;gap:48px;align-items:center;margin-top:40px}
+  .wl-demo{background:#fff;border:1px solid var(--trait);border-radius:12px;padding:36px;display:grid;gap:20px}
+  .wl-demo .name{display:flex;gap:14px;align-items:center;font-weight:800;font-size:1.9rem;letter-spacing:-.035em}
+  .wl-demo .name span:first-child{width:52px;height:52px;flex:none}
+  .wl-demo .url{color:var(--gris)}
+  .wl-demo .btn{justify-self:start}
+  .swatch{display:flex;gap:8px}
+  .swatch button{border:1px solid var(--trait);background:#fff;border-radius:999px;padding:8px 14px;font-weight:600;cursor:pointer}
+  .swatch button[aria-pressed="true"]{background:var(--graphite);color:#fff;border-color:var(--graphite)}
+  .plans{display:grid;grid-template-columns:repeat(3,1fr);gap:20px;margin-top:48px}
+  .plan{background:#fff;border:1px solid var(--trait);border-radius:12px;padding:28px;display:grid;gap:14px;align-content:start}
+  .plan.main{border:2px solid var(--brand)}
+  .plan .price{font-size:1.9rem;font-weight:800;letter-spacing:-.03em}
+  .plan .price small{font-size:.9rem;font-weight:500;color:var(--gris);letter-spacing:0}
+  .plan ul{list-style:none;display:grid;gap:8px;font-size:.92rem}
+  .plan li{display:grid;grid-template-columns:20px 1fr;gap:8px}
+  .plan li svg{width:18px;height:18px;color:var(--brand);margin-top:2px}
+  .faq{max-width:760px;margin-top:32px}
+  .faq details{border-bottom:1px solid var(--trait);padding:18px 0}
+  .faq summary{font-weight:600;cursor:pointer;font-size:1.05rem}
+  .faq p{color:var(--gris);margin-top:10px}
+  .end{background:var(--brand);color:#fff;border-radius:20px;padding:56px;display:flex;justify-content:space-between;align-items:center;gap:24px;flex-wrap:wrap;margin:0 0 64px}
+  .end h2{color:#fff;max-width:18ch}
+  .end .btn{background:#fff;color:var(--brand)}
+  footer{border-top:1px solid var(--trait);padding:28px 0 48px;color:var(--gris);font-size:.88rem;display:flex;justify-content:space-between;gap:16px;flex-wrap:wrap}
+  @media (max-width:900px){.hero,.proof-grid,.wl{grid-template-columns:1fr}.how,.plans{grid-template-columns:1fr}.nav-top nav a:not(.btn){display:none}.demo{padding:24px}.end{padding:32px}}
+</style>
+</head>
+<body data-nomockbar>
+<div class="wrap">
+  <header class="nav-top">
+    <a class="brand" href="#"><span id="lg1"></span>soon sign</a>
+    <nav><a href="#comment">Comment ça marche</a><a href="#preuve">La preuve</a><a href="#tarifs">Tarifs</a><a href="connexion.html">Se connecter</a><a class="btn" href="#demo">Demander une démo</a></nav>
+  </header>
+
+  <section class="hero">
+    <div>
+      <h1>Faites signer vos documents, même depuis un téléphone.</h1>
+      <p class="lead">Scannez, envoyez par email ou WhatsApp, recevez le document signé avec « Lu et approuvé » et une preuve solide. Aux couleurs de votre entreprise.</p>
+      <div class="cta"><a class="btn lg" href="#demo">Demander une démo</a><a class="btn lg ghost" href="signataire.html">Essayer de signer</a></div>
+    </div>
+    <div class="demo" aria-label="Animation : un document reçoit le cachet Lu et approuvé puis une signature">
+      <div class="page">
+        <p style="font-weight:700;font-size:1.4em;margin-bottom:1.2em">Contrat de prestation 2027</p>
+        <div class="ln"></div><div class="ln"></div><div class="ln" style="width:82%"></div><div class="ln"></div><div class="ln" style="width:66%"></div><div class="ln"></div><div class="ln" style="width:90%"></div><div class="ln" style="width:48%"></div>
+        <div class="foot">
+          <div class="stamp" id="stamp">Lu et approuvé<small>Abidjan, le 8 décembre 2026</small></div>
+          <svg class="sig" viewBox="0 0 180 80" aria-hidden="true"><g fill="none" stroke="#1B2FB3" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+            <path class="s" d="M12 58C18 22 36 14 32 50C30 66 44 38 54 44C62 49 56 62 66 58C75 54 78 36 85 41C92 46 86 60 97 55C110 49 118 28 127 43C133 53 140 58 162 38"/>
+            <path class="s" d="M18 70C62 64 118 63 174 57"/></g></svg>
+          <div class="proof" id="proof">Koffi Yao, signé le 08/12/2026 à 14:32. Réf. SS-2026-04813</div>
+        </div>
+      </div>
+      <div class="done" id="done"><i><svg viewBox="0 0 24 24" fill="none" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7"/></svg></i>Signé en 3 minutes</div>
+      <button class="btn quiet replay" id="replay" type="button">Rejouer</button>
+    </div>
+  </section>
+</div>
+
+<section class="block" id="comment"><div class="wrap">
+  <h2>Trois étapes, aucun papier à imprimer</h2>
+  <ol class="how">
+    <li><h3>Scannez ou importez</h3><p>Photographiez le document avec votre téléphone : les bords sont détectés et la page est redressée. Ou importez un PDF ou un fichier Word.</p></li>
+    <li><h3>Envoyez</h3><p>Ajoutez les signataires. Ils reçoivent un lien par email, ou vous le partagez sur WhatsApp. Pas de compte à créer pour eux.</p></li>
+    <li><h3>Recevez le document signé</h3><p>Chacun lit, ou signe directement. La signature et « Lu et approuvé » se placent en bas de la dernière page. Tout est rangé dans votre coffre-fort.</p></li>
+  </ol>
+</div></section>
+
+<section class="block" id="preuve"><div class="wrap">
+  <h2>Une signature qui tient en cas de litige</h2>
+  <p class="sub">Pour chaque document, Soon Sign constitue un dossier de preuve et l'archive avec le document signé pendant 10 ans.</p>
+  <div class="proof-grid">
+    <ul class="proof-list">
+      <li><span data-icon="check"></span><span>Identité confirmée par un code envoyé au signataire</span></li>
+      <li><span data-icon="check"></span><span>Date, heure, adresse IP et appareil de chaque action</span></li>
+      <li><span data-icon="check"></span><span>Pages réellement lues, ou choix de signer sans lire</span></li>
+      <li><span data-icon="check"></span><span>Document scellé : la moindre modification est détectée</span></li>
+      <li><span data-icon="check"></span><span>Toutes les versions conservées, de l'original au document final</span></li>
+    </ul>
+    <div class="cert" aria-label="Exemple de certificat de preuve">
+      <h3><span data-icon="shield"></span>Certificat de preuve</h3>
+      <dl>
+        <dt>Document</dt><dd>Contrat de prestation 2027</dd>
+        <dt>Signataire</dt><dd>Koffi Yao, k••••@gmail.com</dd>
+        <dt>Vérification</dt><dd>Code par email, validé à 14:31:52</dd>
+        <dt>Lecture</dt><dd>4 pages sur 4, 6 min 12 s</dd>
+        <dt>Signature</dt><dd>08/12/2026 à 14:32:07 (GMT)</dd>
+        <dt>Appareil</dt><dd>Android, Chrome, 102.xx.xx.17</dd>
+        <dt>Empreinte</dt><dd><code>SHA-256 9f2c…a41e</code></dd>
+      </dl>
+    </div>
+  </div>
+</div></section>
+
+<section class="block"><div class="wrap">
+  <h2>Votre plateforme, à votre nom</h2>
+  <div class="wl">
+    <div>
+      <p class="sub" style="margin-top:0">Vos clients et vos équipes voient votre logo, votre couleur et votre adresse. Pas la nôtre.</p>
+      <div class="swatch" role="group" aria-label="Exemples d'entreprises" style="margin-top:24px"></div>
+    </div>
+    <div class="wl-demo" id="wl"><div class="name"><span data-t-logo></span><span data-t="app"></span></div><p class="url" data-t="url"></p><span class="btn">Ouvrir le document</span></div>
+  </div>
+</div></section>
+
+<section class="block" id="tarifs"><div class="wrap">
+  <h2>Des tarifs pensés pour les entreprises ivoiriennes</h2>
+  <p class="sub">Paiement par mobile money ou par carte. 30 jours d'essai, sans engagement.</p>
+  <div class="plans">
+    <div class="plan"><h3>Starter</h3><p class="price">25 000 <small>FCFA / mois</small></p><p class="muted small">Pour les petites équipes.</p>
+      <ul><li><span data-icon="check"></span>3 utilisateurs</li><li><span data-icon="check"></span>50 documents par mois</li><li><span data-icon="check"></span>Votre logo et votre couleur</li><li><span data-icon="check"></span>5 Go de coffre-fort</li></ul><a class="btn ghost" href="#demo">Commencer l'essai</a></div>
+    <div class="plan main"><h3>Business</h3><p class="price">75 000 <small>FCFA / mois</small></p><p class="muted small">Pour les entreprises et les agences.</p>
+      <ul><li><span data-icon="check"></span>Utilisateurs illimités</li><li><span data-icon="check"></span>500 documents par mois</li><li><span data-icon="check"></span>Votre propre domaine et vos emails</li><li><span data-icon="check"></span>Codes par SMS, envoi WhatsApp</li><li><span data-icon="check"></span>50 Go de coffre-fort</li></ul><a class="btn" href="#demo">Commencer l'essai</a></div>
+    <div class="plan"><h3>Entreprise</h3><p class="price">Sur devis</p><p class="muted small">Banques, assurances, administrations.</p>
+      <ul><li><span data-icon="check"></span>Volumes sur mesure</li><li><span data-icon="check"></span>Connexion à vos logiciels (API)</li><li><span data-icon="check"></span>Vérification d'identité</li><li><span data-icon="check"></span>Sans mention Soon Sign</li></ul><a class="btn ghost" href="#demo">Nous contacter</a></div>
+  </div>
+</div></section>
+
+<section class="block"><div class="wrap">
+  <h2>Questions fréquentes</h2>
+  <div class="faq">
+    <details><summary>La signature électronique est-elle valable en Côte d'Ivoire ?</summary><p>Oui. La loi n° 2013-546 relative aux transactions électroniques reconnaît la signature électronique. Soon Sign conserve, pour chaque document, les éléments qui permettent de prouver qui a signé, quand, et que le document n'a pas été modifié.</p></details>
+    <details><summary>Mes signataires doivent-ils créer un compte ?</summary><p>Non. Ils ouvrent le lien reçu par email ou WhatsApp, lisent le document s'ils le souhaitent, puis signent avec le doigt ou la souris.</p></details>
+    <details><summary>Où sont stockés mes documents ?</summary><p>Dans votre coffre-fort Soon Sign, chiffrés, avec une sauvegarde quotidienne dans un second emplacement. Vous pouvez tout exporter à tout moment.</p></details>
+  </div>
+</div></section>
+
+<div class="wrap" id="demo">
+  <div class="end"><h2>Voyons ensemble vos documents à faire signer.</h2><a class="btn lg" href="mailto:contact@soonsign.ci">Demander une démo</a></div>
+  <footer><span>Soon Sign, une plateforme Soon. Abidjan, Côte d'Ivoire.</span><span><a href="index.html">Retour au sommaire des maquettes</a></span></footer>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/gsap@3.13.0/dist/gsap.min.js"></script>
+<script src="app.js"></script>
+<script>
+  document.documentElement.style.setProperty('--brand', '#1B2FB3');
+  document.getElementById('lg1').innerHTML = SYMBOL();
+
+  // Le moment fort : cachet, puis la signature se trace, puis « Signé ».
+  const paths = [...document.querySelectorAll('.sig .s')];
+  function play() {
+    if (reduceMotion) return;
+    paths.forEach(p => { const l = p.getTotalLength(); gsap.set(p, {strokeDasharray: l, strokeDashoffset: l}); });
+    gsap.timeline({delay: .5})
+      .from('#stamp', {scale: 1.9, opacity: 0, rotate: -16, duration: .35, ease: 'power3.in'})
+      .to('.demo .page', {x: 2, duration: .05, yoyo: true, repeat: 3})
+      .to(paths[0], {strokeDashoffset: 0, duration: 1.1, ease: 'power1.inOut'}, '+=0.15')
+      .to(paths[1], {strokeDashoffset: 0, duration: .35, ease: 'power2.out'})
+      .from('#proof', {opacity: 0, duration: .4})
+      .from('#done', {opacity: 0, y: 14, scale: .9, duration: .4, ease: 'back.out(2)'}, '+=0.2');
+  }
+  document.getElementById('replay').onclick = () => { gsap.killTweensOf('*'); gsap.set('#stamp,#proof,#done', {clearProps: 'all'}); play(); };
+  play();
+
+  // Démo marque blanche
+  const sw = document.querySelector('.swatch'), wl = document.getElementById('wl');
+  const opts = [TENANTS.metis, TENANTS.kone, TENANTS.soon];
+  sw.innerHTML = opts.map((t, i) => `<button type="button" aria-pressed="${i === 0}" data-k="${t.key}">${t.short}</button>`).join('');
+  const set = t => { applyTenant(t, wl); };
+  set(opts[0]);
+  sw.addEventListener('click', e => {
+    const b = e.target.closest('button'); if (!b) return;
+    sw.querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', x === b));
+    const t = TENANTS[b.dataset.k];
+    if (reduceMotion) return set(t);
+    gsap.timeline().to(wl, {opacity: 0, y: 6, duration: .15, onComplete: () => set(t)}).to(wl, {opacity: 1, y: 0, duration: .3});
+  });
+</script>
+</body>
+</html>

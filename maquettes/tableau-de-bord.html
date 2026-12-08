@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tableau de bord</title>
+<link rel="icon" href="../branding/icone-app.svg">
+<link rel="stylesheet" href="styles.css">
+<style>
+  .facts{display:flex;flex-wrap:wrap;gap:10px 28px;margin:-8px 0 24px;color:var(--gris)}
+  .facts b{color:var(--graphite);font-size:1.05rem}
+  .filters{display:flex;gap:4px;border-bottom:1px solid var(--trait);margin-bottom:0;overflow-x:auto}
+  .filters button{border:0;background:none;padding:12px 14px;font-weight:600;color:var(--gris);border-bottom:2px solid transparent;cursor:pointer;white-space:nowrap}
+  .filters button[aria-selected="true"]{color:var(--graphite);border-color:var(--brand)}
+  .filters .n{background:var(--trait-2);border-radius:999px;padding:1px 8px;font-size:.78rem;margin-left:6px}
+  .layout{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:24px;align-items:start}
+  .who{display:flex;align-items:center;gap:8px}
+  .faces{display:flex}
+  .faces span{width:26px;height:26px;border-radius:50%;border:2px solid #fff;margin-left:-6px;display:grid;place-items:center;font-size:.68rem;font-weight:700;color:#fff}
+  .faces span:first-child{margin-left:0}
+  .feed{padding:20px}
+  .feed ol{list-style:none;display:grid;gap:16px;margin-top:14px}
+  .feed li{display:grid;grid-template-columns:10px 1fr;gap:12px;font-size:.9rem}
+  .feed li::before{content:"";width:8px;height:8px;border-radius:50%;background:var(--c,var(--brand));margin-top:7px}
+  .feed time{display:block;color:var(--gris);font-size:.8rem}
+  .rowact{opacity:.0;transition:opacity .15s}
+  tr:hover .rowact,tr:focus-within .rowact{opacity:1}
+  @media (max-width:1100px){.layout{grid-template-columns:1fr}}
+  @media (max-width:700px){.hide-sm{display:none}}
+</style>
+</head>
+<body>
+<div class="shell">
+  <aside class="side" data-active="dashboard"></aside>
+  <main class="main">
+    <div class="top">
+      <div><h1>Bonjour Aïcha</h1><p class="muted">3 documents attendent une action de votre part.</p></div>
+      <a class="btn" href="nouveau.html" data-icon="plus">Nouveau document</a>
+    </div>
+    <div class="facts">
+      <span><b>12</b> en attente de signature</span>
+      <span><b>48</b> terminés ce mois-ci</span>
+      <span><b>3 h 20</b> de délai moyen de signature</span>
+    </div>
+
+    <div class="layout">
+      <section class="panel" aria-label="Documents">
+        <div class="filters" role="tablist">
+          <button role="tab" aria-selected="true">Tous<span class="n">64</span></button>
+          <button role="tab" aria-selected="false">En attente<span class="n">12</span></button>
+          <button role="tab" aria-selected="false">Terminés<span class="n">48</span></button>
+          <button role="tab" aria-selected="false">Brouillons<span class="n">4</span></button>
+        </div>
+        <table class="table">
+          <thead><tr><th>Document</th><th class="hide-sm">Signataires</th><th>Statut</th><th class="hide-sm">Dernière activité</th><th><span class="sr">Actions</span></th></tr></thead>
+          <tbody id="rows"></tbody>
+        </table>
+      </section>
+
+      <aside class="panel feed" aria-label="Activité récente">
+        <h2>Activité récente</h2>
+        <ol>
+          <li style="--c:var(--valide)"><span><b>Koffi Yao</b> a signé « Contrat de prestation 2027 »<time>Il y a 4 min</time></span></li>
+          <li style="--c:var(--alerte)"><span><b>Mariam Traoré</b> a ouvert « Bail commercial, Plateau »<time>Il y a 22 min, 3 pages lues sur 9</time></span></li>
+          <li style="--c:var(--refus)"><span><b>Jean-Marc Aka</b> a refusé « Avenant n° 2 »<time>Il y a 1 h : « Le montant ne correspond pas »</time></span></li>
+          <li><span>Relance automatique envoyée à <b>Fatou Bamba</b><time>Ce matin, 9 h 00</time></span></li>
+          <li style="--c:var(--valide)"><span>« PV d'assemblée générale » est terminé et archivé dans <b>Juridique</b><time>Hier, 17 h 41</time></span></li>
+        </ol>
+      </aside>
+    </div>
+  </main>
+</div>
+<script src="https://cdn.jsdelivr.net/npm/gsap@3.13.0/dist/gsap.min.js"></script>
+<script src="app.js"></script>
+<script>
+  const C = ['#C2410C','#0E7490','#7C3AED','#15803D','#BE185D','#4338CA'];
+  const docs = [
+    ['Contrat de prestation 2027','KY,AK',2,2,'termine','Terminé','Il y a 4 min'],
+    ['Bail commercial, Plateau','MT,AK',0,2,'ouvert','Ouvert','Il y a 22 min'],
+    ['Contrat de travail, Fatou Bamba','FB',0,1,'envoye','Envoyé','Hier'],
+    ['Avenant n° 2, Groupe Akwaba','JA,AK',0,2,'refuse','Refusé','Il y a 1 h'],
+    ['Règlement intérieur 2027','DK,SO,YT,BN,+38',29,42,'partiel','29 sur 42 signés','Il y a 2 h'],
+    ['Bon de commande n° 1187','IK',0,1,'brouillon','Brouillon','Lundi'],
+    ['Accord de confidentialité, Orion','PL',0,1,'expire','Expiré','3 déc.'],
+  ];
+  document.getElementById('rows').innerHTML = docs.map(([n, who, s, t, cls, lab, when]) => `
+    <tr onclick="location.href='coffre-fort.html'">
+      <td><div class="doc-name"><span class="doc-ico"></span><span>${n}</span></div></td>
+      <td class="hide-sm"><div class="who"><div class="faces">${who.split(',').slice(0,4).map((i,k)=>`<span style="background:${i.startsWith('+')?'#8A8FA8':C[k%6]}">${i}</span>`).join('')}</div><span class="small muted">${s} sur ${t}</span></div></td>
+      <td><span class="badge b-${cls}">${lab}</span></td>
+      <td class="hide-sm muted small">${when}</td>
+      <td>${['envoye','ouvert','partiel'].includes(cls) ? `<button class="btn ghost rowact small" onclick="event.stopPropagation();toast('Relance envoyée')">Relancer</button>` : ''}</td>
+    </tr>`).join('');
+  document.querySelectorAll('.filters button').forEach(b => b.onclick = () =>
+    document.querySelectorAll('.filters button').forEach(x => x.setAttribute('aria-selected', x === b)));
+</script>
+</body>
+</html>

@@ -1,0 +1,107 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "tiny-text",
+        "value": "*",
+        "files": [
+          "maquettes/marque.html"
+        ],
+        "createdAt": "2026-12-08T09:10:11.632Z",
+        "reason": "Claude: 4px text is a scaled-down thumbnail of a contract page inside the phone preview, not readable body copy"
+      },
+      {
+        "rule": "low-contrast",
+        "value": "*",
+        "files": [
+          "maquettes/admin.html"
+        ],
+        "createdAt": "2026-12-08T09:10:53.060Z",
+        "reason": "Claude: #B7BBD0 on the #171A26 sidebar is about 8.9:1; detector misses the dark sidebar background"
+      },
+      {
+        "rule": "tiny-text",
+        "value": "*",
+        "files": [
+          "maquettes/accueil.html"
+        ],
+        "createdAt": "2026-12-08T09:12:17.742Z",
+        "reason": "Claude: 8-11px text is inside the scaled-down contract illustration in the hero (stamp and proof line), not body copy"
+      },
+      {
+        "rule": "undersized-ui-text",
+        "value": "*",
+        "files": [
+          "maquettes/nouveau.html"
+        ],
+        "createdAt": "2026-12-08T09:15:43.199Z",
+        "reason": "Claude: small text is inside the scaled-down last-page preview, not UI copy"
+      },
+      {
+        "rule": "cramped-padding",
+        "value": "*",
+        "files": [
+          "maquettes/nouveau.html"
+        ],
+        "createdAt": "2026-12-08T09:15:53.061Z",
+        "reason": "Claude: .page is an A4 illustration with 8-9% percentage padding the static detector reads as zero"
+      },
+      {
+        "rule": "cramped-padding",
+        "value": "*",
+        "files": [
+          "maquettes/marque.html"
+        ],
+        "createdAt": "2026-12-08T09:15:53.319Z",
+        "reason": "Claude: .page is an A4 illustration with 8-9% percentage padding the static detector reads as zero"
+      },
+      {
+        "rule": "cramped-padding",
+        "value": "*",
+        "files": [
+          "maquettes/accueil.html"
+        ],
+        "createdAt": "2026-12-08T09:15:53.732Z",
+        "reason": "Claude: .page is an A4 illustration with 8-9% percentage padding the static detector reads as zero"
+      },
+      {
+        "rule": "cramped-padding",
+        "value": "*",
+        "files": [
+          "maquettes/tableau-de-bord.html"
+        ],
+        "createdAt": "2026-12-08T09:15:53.991Z",
+        "reason": "Claude: the panel wraps a table whose cells carry 12-16px padding"
+      },
+      {
+        "rule": "cramped-padding",
+        "value": "*",
+        "files": [
+          "maquettes/coffre-fort.html"
+        ],
+        "createdAt": "2026-12-08T09:15:54.246Z",
+        "reason": "Claude: the panel wraps a table whose cells carry 12-16px padding"
+      },
+      {
+        "rule": "cramped-padding",
+        "value": "*",
+        "files": [
+          "maquettes/admin.html"
+        ],
+        "createdAt": "2026-12-08T09:15:54.562Z",
+        "reason": "Claude: the panel wraps a table whose cells carry 12-16px padding"
+      },
+      {
+        "rule": "cramped-padding",
+        "value": "*",
+        "files": [
+          "maquettes/signataire.html"
+        ],
+        "createdAt": "2026-12-08T09:15:54.846Z",
+        "reason": "Claude: signature pad placeholder is centred in a 170px box"
+      }
+    ]
+  }
+}

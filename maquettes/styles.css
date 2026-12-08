@@ -1,0 +1,110 @@
+/* Soon Sign — socle des maquettes. Seule --brand change d'une entreprise à l'autre. */
+@import url("https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;500;600;700;800&family=Mrs+Saint+Delafield&display=swap");
+
+:root{
+  --brand:#1B2FB3; --brand-soft:color-mix(in srgb,var(--brand) 9%,white);
+  --tampon:#6E3FA3; --papier:#F6F7FA; --blanc:#fff; --graphite:#171A26; --gris:#5F6480; --gris-2:#8A8FA8;
+  --trait:#DADDE8; --trait-2:#EEF0F5; --valide:#17784A; --alerte:#B4541A; --refus:#B42335;
+  --font:"Schibsted Grotesk",system-ui,sans-serif; --script:"Mrs Saint Delafield",cursive;
+  --r:8px;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html{-webkit-text-size-adjust:100%}
+body{font-family:var(--font);background:var(--papier);color:var(--graphite);line-height:1.5;-webkit-font-smoothing:antialiased;font-size:15px}
+a{color:inherit}
+button,input,select,textarea{font:inherit;color:inherit}
+:focus-visible{outline:3px solid color-mix(in srgb,var(--brand) 55%,white);outline-offset:2px}
+img,svg{display:block}
+h1{font-size:1.75rem;font-weight:700;letter-spacing:-.025em;line-height:1.15}
+h2{font-size:1.15rem;font-weight:700;letter-spacing:-.01em}
+h3{font-size:1rem;font-weight:600}
+.muted{color:var(--gris)}
+.small{font-size:.85rem}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+
+/* Boutons */
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;border:0;border-radius:var(--r);background:var(--brand);color:#fff;font-weight:600;padding:11px 18px;cursor:pointer;text-decoration:none;white-space:nowrap;transition:filter .15s}
+.btn:hover{filter:brightness(1.08)}
+.btn:disabled{opacity:.45;cursor:not-allowed;filter:none}
+.btn.ghost{background:var(--blanc);color:var(--graphite);border:1px solid var(--trait)}
+.btn.quiet{background:transparent;color:var(--gris);padding-inline:10px}
+.btn.lg{padding:14px 22px;font-size:1.02rem}
+.btn.block{width:100%}
+.btn svg{width:18px;height:18px}
+
+/* Champs */
+.field{display:grid;gap:6px}
+.field label{font-weight:600;font-size:.9rem}
+.input{width:100%;border:1px solid var(--trait);background:var(--blanc);border-radius:var(--r);padding:11px 13px}
+.input:focus{border-color:var(--brand);outline:none;box-shadow:0 0 0 3px var(--brand-soft)}
+.hint{font-size:.82rem;color:var(--gris)}
+
+/* Statuts */
+.badge{display:inline-flex;align-items:center;gap:6px;font-size:.8rem;font-weight:600;padding:3px 10px;border-radius:999px;white-space:nowrap}
+.badge::before{content:"";width:6px;height:6px;border-radius:50%;background:currentColor}
+.b-brouillon{background:#EEF0F5;color:#5F6480}
+.b-envoye{background:var(--brand-soft);color:var(--brand)}
+.b-ouvert{background:#FBEFE6;color:var(--alerte)}
+.b-partiel{background:#F1EAFA;color:var(--tampon)}
+.b-termine{background:#E3F4EB;color:var(--valide)}
+.b-refuse{background:#FBE7EA;color:var(--refus)}
+.b-expire{background:#EEF0F5;color:#8A8FA8}
+
+/* Coquille de l'application */
+.shell{display:grid;grid-template-columns:248px 1fr;min-height:100vh}
+.side{background:var(--blanc);border-right:1px solid var(--trait);padding:20px 14px;display:flex;flex-direction:column;gap:24px;position:sticky;top:0;height:100vh}
+.tenant{display:flex;align-items:center;gap:10px;padding:4px 8px;font-weight:800;letter-spacing:-.03em;font-size:1.08rem}
+.tenant .logo{width:34px;height:34px;flex:none}
+.nav{display:grid;gap:2px}
+.nav a{display:flex;align-items:center;gap:10px;padding:9px 10px;border-radius:6px;text-decoration:none;color:var(--gris);font-weight:500}
+.nav a svg{width:18px;height:18px}
+.nav a:hover{background:var(--papier);color:var(--graphite)}
+.nav a[aria-current="page"]{background:var(--brand-soft);color:var(--brand);font-weight:600}
+.side .foot{margin-top:auto;display:grid;gap:12px}
+.user{display:flex;align-items:center;gap:10px;font-size:.88rem}
+.avatar{width:32px;height:32px;border-radius:50%;background:var(--graphite);color:#fff;display:grid;place-items:center;font-weight:700;font-size:.8rem;flex:none}
+.storage{font-size:.8rem;color:var(--gris)}
+.bar{height:6px;background:var(--trait-2);border-radius:3px;overflow:hidden;margin-top:6px}
+.bar i{display:block;height:100%;background:var(--brand);border-radius:3px}
+.main{padding:28px clamp(18px,3vw,40px) 64px;min-width:0}
+.top{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap;margin-bottom:28px}
+.panel{background:var(--blanc);border:1px solid var(--trait);border-radius:10px}
+
+/* Tableau */
+.table{width:100%;border-collapse:collapse}
+.table th{text-align:left;font-size:.8rem;font-weight:600;color:var(--gris);padding:12px 16px;border-bottom:1px solid var(--trait)}
+.table td{padding:14px 16px;border-bottom:1px solid var(--trait-2);vertical-align:middle}
+.table tr:last-child td{border-bottom:0}
+.table tbody tr{cursor:pointer}
+.table tbody tr:hover{background:#FAFBFD}
+.doc-name{display:flex;align-items:center;gap:12px;font-weight:600}
+.doc-ico{width:34px;height:42px;border:1px solid var(--trait);border-radius:4px;background:linear-gradient(var(--trait-2) 0 0) 7px 10px/18px 2px no-repeat,linear-gradient(var(--trait-2) 0 0) 7px 16px/20px 2px no-repeat,linear-gradient(var(--trait-2) 0 0) 7px 22px/14px 2px no-repeat,#fff;flex:none}
+
+/* Page de document (A4 simulé) */
+.page{background:#fff;aspect-ratio:1/1.414;border-radius:3px;box-shadow:0 1px 2px rgba(23,26,38,.08),0 12px 32px -18px rgba(23,26,38,.3);padding:8% 9%;font-size:clamp(7px,1.6vw,11px);line-height:1.6;color:#2A2E3D;position:relative;overflow:hidden}
+.page .ttl{font-weight:700;font-size:1.5em;margin-bottom:1em;letter-spacing:-.01em}
+.page p{margin-bottom:.9em}
+.page .pn{position:absolute;bottom:4%;left:0;right:0;text-align:center;color:var(--gris);font-size:.85em}
+
+/* Toast */
+.toast{position:fixed;left:50%;bottom:28px;transform:translateX(-50%);background:var(--graphite);color:#fff;padding:12px 18px;border-radius:var(--r);font-weight:500;display:flex;gap:10px;align-items:center;z-index:50;opacity:0;pointer-events:none}
+
+/* Barre de maquette */
+.mockbar{position:fixed;left:50%;transform:translateX(-50%);top:10px;z-index:60;background:var(--graphite);color:#fff;border-radius:999px;padding:6px 6px 6px 14px;display:flex;align-items:center;gap:8px;font-size:.8rem;box-shadow:0 8px 24px -8px rgba(0,0,0,.4)}
+.mockbar a{color:#fff;text-decoration:none;background:rgba(255,255,255,.12);padding:5px 10px;border-radius:999px}
+.mockbar select{background:rgba(255,255,255,.12);color:#fff;border:0;border-radius:999px;padding:5px 8px}
+.mockbar select option{color:var(--graphite)}
+
+@media (max-width:900px){
+  .shell{grid-template-columns:1fr}
+  .side{position:static;height:auto;flex-direction:row;align-items:center;overflow-x:auto;padding:10px 14px}
+  .side .nav{display:flex}
+  .side .nav a span{display:none}
+  .side .foot{display:none}
+  .side>.btn span{display:none}
+  .side>.btn{padding:10px}
+  .tenant{white-space:nowrap}
+}
+@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+.bottom-ui .mockbar{top:64px}
+[hidden]{display:none!important}

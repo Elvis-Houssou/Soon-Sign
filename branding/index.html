@@ -1,0 +1,312 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Soon Sign — identité de marque</title>
+<link rel="icon" href="icone-app.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;500;600;700;800&family=Mrs+Saint+Delafield&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --encre:#1B2FB3; --encre-fonce:#101C73; --tampon:#6E3FA3; --tampon-clair:#C9B2F2;
+    --papier:#F6F7FA; --blanc:#FFFFFF; --graphite:#171A26; --gris:#5F6480; --trait:#DADDE8; --valide:#17784A;
+    --brand:var(--encre);
+    --font:"Schibsted Grotesk", system-ui, sans-serif;
+    --script:"Mrs Saint Delafield", cursive;
+  }
+  *{box-sizing:border-box;margin:0}
+  body{font-family:var(--font);background:var(--papier);color:var(--graphite);line-height:1.5;-webkit-font-smoothing:antialiased}
+  a{color:var(--encre)}
+  :focus-visible{outline:3px solid var(--tampon);outline-offset:3px}
+  .wrap{max-width:1120px;margin:0 auto;padding:0 32px}
+  section{padding:96px 0;border-top:1px solid var(--trait)}
+  h2{font-size:clamp(1.9rem,3.4vw,2.6rem);font-weight:700;letter-spacing:-.025em;line-height:1.1;max-width:22ch}
+  .intro{color:var(--gris);font-size:1.08rem;max-width:60ch;margin-top:14px}
+  h3{font-size:1rem;font-weight:600}
+  .note{color:var(--gris);font-size:.9rem;margin-top:4px;max-width:46ch}
+
+  /* Ouverture */
+  .hero{min-height:88vh;display:grid;align-content:center;gap:48px;padding-top:64px;padding-bottom:64px}
+  .lockup{display:flex;align-items:center;gap:clamp(16px,3vw,32px)}
+  .lockup svg{width:clamp(96px,16vw,180px);height:auto;flex:none}
+  .wordmark{font-weight:800;letter-spacing:-.045em;line-height:.9;font-size:clamp(3.4rem,11vw,8.5rem)}
+  .hero p{font-size:clamp(1.1rem,1.6vw,1.3rem);max-width:44ch;color:var(--gris)}
+  .hero p strong{color:var(--graphite);font-weight:600}
+
+  /* Grilles */
+  .grid{display:grid;gap:24px;margin-top:48px}
+  .g3{grid-template-columns:repeat(3,1fr)}
+  .g2{grid-template-columns:repeat(2,1fr)}
+  .tile{background:var(--blanc);border:1px solid var(--trait);border-radius:6px;padding:40px 28px;display:grid;place-items:center;min-height:240px}
+  .tile.dark{background:var(--encre);border-color:var(--encre)}
+  .tile.ink{background:var(--graphite);border-color:var(--graphite)}
+  figure figcaption{margin-top:14px}
+  .mini{display:flex;align-items:center;gap:14px}
+  .mini svg{width:56px;height:56px}
+  .mini .wm{font-weight:800;letter-spacing:-.04em;font-size:2.4rem;line-height:1}
+  .stack{display:grid;justify-items:center;gap:10px}
+  .stack svg{width:84px;height:84px}
+  .stack .wm{font-weight:800;letter-spacing:-.04em;font-size:2rem;line-height:1}
+  .on-dark{color:#fff}
+  .icons{display:flex;align-items:end;gap:22px}
+
+  /* Zone de protection */
+  .clear{position:relative;padding:36px;border:1px dashed var(--tampon);border-radius:4px}
+
+  /* Marque blanche */
+  .switch{display:flex;flex-wrap:wrap;gap:8px;margin-top:32px}
+  .switch button{font:inherit;font-weight:600;border:1px solid var(--trait);background:var(--blanc);color:var(--graphite);padding:10px 18px;border-radius:999px;cursor:pointer}
+  .switch button[aria-pressed="true"]{background:var(--graphite);color:#fff;border-color:var(--graphite)}
+  .wl{display:grid;grid-template-columns:1.1fr 1fr;gap:24px;margin-top:24px}
+  .wl-logo{background:var(--blanc);border:1px solid var(--trait);border-radius:6px;padding:48px 36px;display:grid;align-content:center;gap:28px}
+  .client{display:flex;align-items:center;gap:16px}
+  .mono{width:64px;height:64px;border-radius:50%;background:var(--brand);color:#fff;display:grid;place-items:center;font-weight:800;font-size:1.4rem;letter-spacing:-.03em;flex:none}
+  .client .name{font-weight:800;font-size:clamp(1.7rem,3.2vw,2.4rem);letter-spacing:-.035em;line-height:1}
+  .client .name span{color:var(--brand)}
+  .endorse{display:flex;align-items:center;gap:8px;color:var(--gris);font-size:.88rem}
+  .endorse svg{width:20px;height:20px}
+  .url{font-size:.95rem;color:var(--gris)}
+  .url b{color:var(--graphite);font-weight:600}
+  .mail{background:var(--blanc);border:1px solid var(--trait);border-radius:6px;overflow:hidden}
+  .mail-top{background:var(--brand);color:#fff;padding:18px 24px;display:flex;align-items:center;gap:12px;font-weight:700}
+  .mail-top .mono{width:32px;height:32px;font-size:.8rem;background:#fff;color:var(--brand)}
+  .mail-body{padding:24px}
+  .mail-body p{font-size:.95rem;color:var(--gris);margin-top:8px}
+  .btn{display:inline-block;margin-top:20px;background:var(--brand);color:#fff;font-weight:600;padding:12px 22px;border-radius:6px;text-decoration:none}
+
+  /* Couleurs */
+  .swatches{display:grid;grid-template-columns:2fr 1.4fr 1fr 1fr 1fr;gap:12px;margin-top:48px}
+  .sw{border-radius:6px;min-height:200px;padding:16px;display:flex;flex-direction:column;justify-content:flex-end;font-size:.88rem}
+  .sw b{font-size:1rem;font-weight:600}
+  .sw.light{border:1px solid var(--trait)}
+
+  /* Typo */
+  .type{display:grid;grid-template-columns:1.3fr 1fr;gap:48px;margin-top:48px;align-items:start}
+  .specimen{font-size:clamp(4rem,9vw,7rem);font-weight:800;letter-spacing:-.045em;line-height:.95}
+  .scale p{border-bottom:1px solid var(--trait);padding:12px 0;display:flex;justify-content:space-between;gap:16px;align-items:baseline}
+  .scale small{color:var(--gris);font-size:.8rem;white-space:nowrap}
+  .script{font-family:var(--script);font-size:3.6rem;color:var(--encre);line-height:1.1}
+
+  /* Cachet */
+  .doc{background:var(--blanc);border:1px solid var(--trait);border-radius:4px;padding:48px 44px 56px;max-width:560px;margin-top:48px;box-shadow:0 24px 48px -32px rgba(23,26,38,.35)}
+  .doc .line{height:8px;background:#EEF0F5;border-radius:4px;margin-bottom:12px}
+  .sigzone{display:flex;justify-content:flex-end;margin-top:40px}
+  .sigblock{position:relative;width:260px;padding-top:8px}
+  .stamp{border:2.5px solid var(--tampon);color:var(--tampon);border-radius:6px;padding:10px 14px;transform:rotate(-4deg);font-weight:700;font-size:.95rem;line-height:1.3;width:max-content;opacity:.92}
+  .stamp small{display:block;font-weight:500;font-size:.78rem}
+  .sig{font-family:var(--script);font-size:3.4rem;color:var(--encre);position:absolute;right:0;top:58px;line-height:1}
+  .signame{margin-top:64px;border-top:1px solid var(--trait);padding-top:8px;font-size:.85rem;color:var(--gris)}
+
+  footer{padding:48px 0 64px;color:var(--gris);font-size:.88rem;border-top:1px solid var(--trait)}
+
+  @media (max-width:860px){
+    .g3,.g2,.wl,.type{grid-template-columns:1fr}
+    .swatches{grid-template-columns:1fr 1fr}
+    .sw:first-child{grid-column:1/-1}
+  }
+  @media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+
+<header class="wrap hero">
+  <div class="lockup" aria-label="Soon Sign">
+    <svg viewBox="0 0 100 100" aria-hidden="true">
+      <path id="draw" d="M68 31C61 22 36 22 36 37C36 51 64 48 64 63C64 79 37 79 30 69" fill="none" stroke="#1B2FB3" stroke-width="9" stroke-linecap="round"/>
+      <circle id="point" cx="77" cy="74" r="5.5" fill="#6E3FA3"/>
+    </svg>
+    <span class="wordmark" id="wm">soon sign</span>
+  </div>
+  <p><strong>Soon Sign</strong> fait signer vos documents en quelques minutes, sur n'importe quel téléphone, avec une preuve qui tient. Une plateforme Soon.</p>
+</header>
+
+<main>
+<section>
+  <div class="wrap">
+    <h2>Un trait, un point final</h2>
+    <p class="intro">Le symbole est un S tracé d'un seul geste, comme un paraphe au stylo bille. Le point violet, c'est le point final : le document est lu, approuvé, signé. Le nom s'écrit toujours en deux mots, « Soon Sign » ; le logotype est en minuscules.</p>
+
+    <div class="grid g3">
+      <figure>
+        <div class="tile"><div class="mini"><img src="logo-symbole.svg" alt="" width="56" height="56"><span class="wm">soon sign</span></div></div>
+        <figcaption><h3>Logo horizontal</h3><p class="note">La version principale : site, application, documents.</p></figcaption>
+      </figure>
+      <figure>
+        <div class="tile"><div class="stack"><img src="logo-symbole.svg" alt="" width="84" height="84"><span class="wm">soon sign</span></div></div>
+        <figcaption><h3>Logo vertical</h3><p class="note">Pour les formats carrés : réseaux sociaux, kakémonos, écran de chargement.</p></figcaption>
+      </figure>
+      <figure>
+        <div class="tile"><img src="logo-symbole.svg" alt="Symbole Soon Sign" width="120" height="120"></div>
+        <figcaption><h3>Symbole seul</h3><p class="note">Quand le nom est déjà écrit à côté, ou en très petit.</p></figcaption>
+      </figure>
+
+      <figure>
+        <div class="tile dark"><div class="mini on-dark">
+          <svg viewBox="0 0 100 100" aria-hidden="true"><path d="M68 31C61 22 36 22 36 37C36 51 64 48 64 63C64 79 37 79 30 69" fill="none" stroke="#fff" stroke-width="9" stroke-linecap="round"/><circle cx="77" cy="74" r="5.5" fill="#C9B2F2"/></svg>
+          <span class="wm">soon sign</span></div></div>
+        <figcaption><h3>Sur fond encre</h3><p class="note">Trait blanc, point lavande pour garder le contraste.</p></figcaption>
+      </figure>
+      <figure>
+        <div class="tile ink"><div class="mini on-dark">
+          <svg viewBox="0 0 100 100" aria-hidden="true"><path d="M68 31C61 22 36 22 36 37C36 51 64 48 64 63C64 79 37 79 30 69" fill="none" stroke="#fff" stroke-width="9" stroke-linecap="round"/><circle cx="77" cy="74" r="5.5" fill="#fff"/></svg>
+          <span class="wm">soon sign</span></div></div>
+        <figcaption><h3>Monochrome blanc</h3><p class="note">Sur photo ou fond sombre quelconque.</p></figcaption>
+      </figure>
+      <figure>
+        <div class="tile"><div class="mini">
+          <svg viewBox="0 0 100 100" aria-hidden="true"><path d="M68 31C61 22 36 22 36 37C36 51 64 48 64 63C64 79 37 79 30 69" fill="none" stroke="#171A26" stroke-width="9" stroke-linecap="round"/><circle cx="77" cy="74" r="5.5" fill="#171A26"/></svg>
+          <span class="wm">soon sign</span></div></div>
+        <figcaption><h3>Monochrome noir</h3><p class="note">Fax, photocopie, tampon encreur, gravure.</p></figcaption>
+      </figure>
+    </div>
+
+    <div class="grid g2">
+      <figure>
+        <div class="tile"><div class="icons">
+          <img src="icone-app.svg" alt="Icône d'application" width="120" height="120">
+          <img src="icone-app.svg" alt="" width="64" height="64">
+          <img src="icone-app.svg" alt="" width="32" height="32">
+          <img src="icone-app.svg" alt="" width="16" height="16">
+        </div></div>
+        <figcaption><h3>Icône d'application et favicon</h3><p class="note">Lisible jusqu'à 16 px. Le symbole tient seul dans le carré, sans le nom.</p></figcaption>
+      </figure>
+      <figure>
+        <div class="tile"><div class="clear"><div class="mini"><img src="logo-symbole.svg" alt="" width="56" height="56"><span class="wm">soon sign</span></div></div></div>
+        <figcaption><h3>Zone de protection</h3><p class="note">Laisser autour du logo au moins la hauteur du point violet × 4. Taille minimale : 24 px de haut à l'écran, 8 mm à l'impression.</p></figcaption>
+      </figure>
+    </div>
+  </div>
+</section>
+
+<section>
+  <div class="wrap">
+    <h2>La même plateforme, aux couleurs de chaque client</h2>
+    <p class="intro">Chaque entreprise reçoit sa version : son monogramme ou son logo, sa couleur, son adresse. Soon Sign reste discret, en signature « avec soon sign », que le plan Entreprise peut masquer.</p>
+
+    <div class="switch" role="group" aria-label="Choisir un client">
+      <button type="button" aria-pressed="true" data-client="soon">Soon Sign</button>
+      <button type="button" aria-pressed="false" data-client="metis">Les Métis</button>
+      <button type="button" aria-pressed="false" data-client="kone">Cabinet Koné & Associés</button>
+    </div>
+
+    <div class="wl" id="wl">
+      <div class="wl-logo">
+        <div class="client">
+          <div class="mono" data-f="mono">S</div>
+          <div class="name" data-f="name">Soon <span>Sign</span></div>
+        </div>
+        <p class="url">Adresse : <b data-f="url">app.soonsign.ci</b></p>
+        <div class="endorse" data-f="endorse" hidden>avec <img src="logo-symbole.svg" alt="" width="20" height="20"> <b>soon sign</b></div>
+      </div>
+      <div class="mail" aria-label="Exemple d'email envoyé au signataire">
+        <div class="mail-top"><div class="mono" data-f="mono2">S</div><span data-f="name2">Soon Sign</span></div>
+        <div class="mail-body">
+          <h3><span data-f="sender">Soon Sign</span> vous invite à signer « Contrat de prestation 2027 »</h3>
+          <p>Aïcha Kouassi vous a envoyé un document de 4 pages. Vous pouvez le lire avant de signer, ou signer directement.</p>
+          <a class="btn" href="#" onclick="return false">Ouvrir le document</a>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section>
+  <div class="wrap">
+    <h2>Les couleurs d'un document officiel</h2>
+    <p class="intro">Ici, on signe à l'encre bleue et on tamponne en violet. La palette reprend ces deux gestes, sur un papier blanc légèrement froid.</p>
+    <div class="swatches">
+      <div class="sw" style="background:var(--encre);color:#fff"><b>Encre</b>#1B2FB3<br>Couleur principale, boutons, signature</div>
+      <div class="sw" style="background:var(--tampon);color:#fff"><b>Tampon</b>#6E3FA3<br>Cachets, mention « Lu et approuvé »</div>
+      <div class="sw" style="background:var(--graphite);color:#fff"><b>Graphite</b>#171A26<br>Texte</div>
+      <div class="sw light" style="background:var(--papier)"><b>Papier</b>#F6F7FA<br>Fond</div>
+      <div class="sw" style="background:var(--valide);color:#fff"><b>Validé</b>#17784A<br>Document signé</div>
+    </div>
+    <p class="note" style="margin-top:16px">Pour une entreprise cliente, seule « Encre » est remplacée par sa couleur. Tampon, Graphite, Papier et Validé ne changent pas, pour que l'interface reste lisible et cohérente.</p>
+  </div>
+</section>
+
+<section>
+  <div class="wrap">
+    <h2>Une seule police, plus une main</h2>
+    <div class="type">
+      <div>
+        <div class="specimen">Aa Ss</div>
+        <h3 style="margin-top:16px">Schibsted Grotesk</h3>
+        <p class="note">Logotype, titres et interface. Nette, un peu serrée, très lisible sur mobile. Gratuite (Google Fonts).</p>
+        <div class="script" style="margin-top:32px">A. Kouassi</div>
+        <h3>Mrs Saint Delafield</h3>
+        <p class="note">Uniquement pour les signatures tapées au clavier. Jamais pour du texte.</p>
+      </div>
+      <div class="scale">
+        <p><span style="font-size:2.4rem;font-weight:700;letter-spacing:-.03em;line-height:1.1">Titre de page</span><small>40 / 700</small></p>
+        <p><span style="font-size:1.6rem;font-weight:700;letter-spacing:-.02em">Titre de section</span><small>26 / 700</small></p>
+        <p><span style="font-size:1.15rem;font-weight:600">Sous-titre</span><small>18 / 600</small></p>
+        <p><span>Texte courant pour les documents et l'interface.</span><small>16 / 400</small></p>
+        <p><span style="font-size:.85rem;color:var(--gris)">Légende, aide, date</span><small>14 / 400</small></p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section>
+  <div class="wrap">
+    <h2>Le cachet « Lu et approuvé »</h2>
+    <p class="intro">Ce qui s'appose en bas de la dernière page : le cachet violet, la signature à l'encre et la ligne de preuve. C'est l'élément de marque que les signataires verront le plus.</p>
+    <div class="doc" aria-label="Exemple de bas de page signé">
+      <div class="line" style="width:92%"></div><div class="line"></div><div class="line" style="width:78%"></div><div class="line" style="width:85%"></div><div class="line" style="width:40%"></div>
+      <div class="sigzone">
+        <div class="sigblock">
+          <div class="stamp">Lu et approuvé<small>Abidjan, le 8 décembre 2026</small></div>
+          <div class="sig">A. Kouassi</div>
+          <div class="signame">Aïcha Kouassi, signé avec Soon Sign<br>Réf. SS-2026-04812</div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+</main>
+
+<footer><div class="wrap">Soon Sign, une plateforme Soon. Planche d'identité v1, décembre 2026.</div></footer>
+
+<script src="https://cdn.jsdelivr.net/npm/gsap@3.13.0/dist/gsap.min.js"></script>
+<script>
+  // Ouverture : le S se trace, puis le point final se pose comme un tampon.
+  const path = document.getElementById('draw');
+  const len = path.getTotalLength();
+  const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  if (window.gsap && !reduce) {
+    gsap.set(path, {strokeDasharray: len, strokeDashoffset: len});
+    gsap.timeline({delay: .25})
+      .to(path, {strokeDashoffset: 0, duration: 1.1, ease: 'power2.inOut'})
+      .from('#point', {scale: 2.4, opacity: 0, transformOrigin: '50% 50%', duration: .35, ease: 'back.out(3)'}, '-=0.05')
+      .from('#wm', {opacity: 0, x: -12, duration: .6, ease: 'power2.out'}, '-=0.2');
+  }
+
+  // Marque blanche : changement de client.
+  const clients = {
+    soon:  {color:'#1B2FB3', mono:'S',  name:'Soon <span>Sign</span>', plain:'Soon Sign', url:'app.soonsign.ci', endorse:false},
+    metis: {color:'#0F6B4F', mono:'LM', name:'Les Métis <span>Sign</span>', plain:'Les Métis Sign', url:'lesmetis.soonsign.ci', endorse:true},
+    kone:  {color:'#8C1D3A', mono:'KA', name:'Koné & Associés <span>Sign</span>', plain:'Koné & Associés Sign', url:'sign.cabinet-kone.ci', endorse:true},
+  };
+  const wl = document.getElementById('wl');
+  const f = k => wl.querySelector(`[data-f="${k}"]`);
+  document.querySelectorAll('.switch button').forEach(b => b.addEventListener('click', () => {
+    const c = clients[b.dataset.client];
+    document.querySelectorAll('.switch button').forEach(x => x.setAttribute('aria-pressed', x === b));
+    const apply = () => {
+      document.documentElement.style.setProperty('--brand', c.color);
+      f('mono').textContent = f('mono2').textContent = c.mono;
+      f('name').innerHTML = c.name;
+      f('name2').textContent = f('sender').textContent = c.plain;
+      f('url').textContent = c.url;
+      f('endorse').hidden = !c.endorse;
+    };
+    if (window.gsap && !reduce) {
+      gsap.timeline().to(wl, {opacity: 0, y: 6, duration: .15, onComplete: apply}).to(wl, {opacity: 1, y: 0, duration: .3, ease: 'power2.out'});
+    } else apply();
+  }));
+</script>
+</body>
+</html>

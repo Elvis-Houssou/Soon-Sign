@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Coffre-fort documentaire</title>
+<link rel="icon" href="../branding/icone-app.svg">
+<link rel="stylesheet" href="styles.css">
+<style>
+  .vault{display:grid;grid-template-columns:200px minmax(0,1fr) 340px;gap:20px;align-items:start}
+  .tree{padding:14px}
+  .tree ul{list-style:none;display:grid;gap:2px}
+  .tree ul ul{padding-left:18px;margin-top:2px}
+  .tree button{display:flex;align-items:center;gap:8px;width:100%;border:0;background:none;padding:7px 8px;border-radius:6px;text-align:left;color:var(--gris);cursor:pointer}
+  .tree button svg{width:17px;height:17px;flex:none}
+  .tree button:hover{background:var(--papier);color:var(--graphite)}
+  .tree button[aria-current="true"]{background:var(--brand-soft);color:var(--brand);font-weight:600}
+  .tree .count{margin-left:auto;font-size:.78rem}
+  .search{position:relative;margin-bottom:14px}
+  .search svg{position:absolute;left:12px;top:50%;transform:translateY(-50%);width:18px;height:18px;color:var(--gris)}
+  .search .input{padding-left:40px}
+  .crumbs{font-size:.88rem;color:var(--gris);margin-bottom:10px}
+  .crumbs b{color:var(--graphite)}
+  .files .table tbody tr[aria-selected="true"]{background:var(--brand-soft)}
+  .detail{padding:22px;position:sticky;top:20px}
+  .detail .thumb{width:84px;flex:none}
+  .detail .thumb .page{font-size:3px;padding:10%}
+  .dh{display:flex;gap:16px;align-items:flex-start}
+  .seal{display:flex;gap:10px;align-items:flex-start;background:#E3F4EB;color:#14603C;border-radius:8px;padding:12px;margin:18px 0;font-size:.86rem}
+  .seal svg{width:20px;height:20px;flex:none}
+  .versions{list-style:none;position:relative;display:grid;gap:14px;margin-top:12px}
+  .versions::before{content:"";position:absolute;left:5px;top:8px;bottom:8px;width:2px;background:var(--trait)}
+  .versions li{display:grid;grid-template-columns:12px 1fr auto;gap:12px;align-items:start;font-size:.88rem;position:relative}
+  .versions li::before{content:"";width:12px;height:12px;border-radius:50%;background:#fff;border:2px solid var(--c,var(--gris-2));margin-top:4px}
+  .versions li.final::before{background:var(--valide);border-color:var(--valide)}
+  .versions time{display:block;color:var(--gris);font-size:.8rem}
+  .versions a{font-size:.82rem;color:var(--brand);font-weight:600;text-decoration:none}
+  .kv{display:grid;grid-template-columns:auto 1fr;gap:6px 14px;font-size:.86rem;margin-top:18px;padding-top:16px;border-top:1px solid var(--trait)}
+  .kv dt{color:var(--gris)}
+  .kv code{font-size:.78rem;word-break:break-all}
+  .dacts{display:grid;gap:8px;margin-top:18px}
+  @media (max-width:1600px){.hide-md{display:none}}
+  @media (max-width:1250px){.vault{grid-template-columns:200px minmax(0,1fr)}.detail{grid-column:1/-1;position:static}}
+  @media (max-width:760px){.vault{grid-template-columns:1fr}.hide-sm{display:none}}
+</style>
+</head>
+<body>
+<div class="shell">
+  <aside class="side" data-active="vault"></aside>
+  <main class="main">
+    <div class="top">
+      <div><h1>Coffre-fort</h1><p class="muted">Chaque document est conservé avec toutes ses versions et sa preuve. Rien n'est jamais écrasé.</p></div>
+      <button class="btn ghost" type="button" data-icon="down" onclick="toast('Export du dossier « Contrats clients » en préparation, vous recevrez un lien par email')">Exporter le dossier</button>
+    </div>
+
+    <div class="vault">
+      <nav class="panel tree" aria-label="Dossiers">
+        <ul>
+          <li><button type="button" data-icon="folder">Tous les documents<span class="count">1 284</span></button></li>
+          <li><button type="button" data-icon="folder">Ressources humaines<span class="count">412</span></button>
+            <ul><li><button type="button" data-icon="folder">Contrats de travail<span class="count">186</span></button></li>
+                <li><button type="button" data-icon="folder">Règlement intérieur<span class="count">43</span></button></li></ul></li>
+          <li><button type="button" data-icon="folder" aria-current="true">Contrats clients<span class="count">238</span></button></li>
+          <li><button type="button" data-icon="folder">Fournisseurs<span class="count">97</span></button></li>
+          <li><button type="button" data-icon="folder">Juridique<span class="count">61</span></button></li>
+          <li><button type="button" data-icon="folder">Scans divers<span class="count">430</span></button></li>
+          <li style="margin-top:10px;border-top:1px solid var(--trait);padding-top:10px"><button type="button" data-icon="x">Corbeille<span class="count">7</span></button></li>
+        </ul>
+      </nav>
+
+      <section class="files">
+        <div class="search"><span data-icon="search"></span><label class="sr" for="q">Rechercher</label><input class="input" id="q" placeholder="Rechercher par nom, signataire, référence…"></div>
+        <p class="crumbs">Tous les documents / <b>Contrats clients</b></p>
+        <div class="panel">
+          <table class="table">
+            <thead><tr><th>Document</th><th class="hide-sm hide-md">Versions</th><th>Statut</th><th class="hide-sm hide-md">Modifié</th></tr></thead>
+            <tbody id="files"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <aside class="panel detail" id="detail" aria-live="polite"></aside>
+    </div>
+  </main>
+</div>
+<script src="https://cdn.jsdelivr.net/npm/gsap@3.13.0/dist/gsap.min.js"></script>
+<script src="app.js"></script>
+<script type="module">
+import { animate, stagger } from 'https://cdn.jsdelivr.net/npm/motion@12/+esm';
+const files = [
+  {n:'Contrat de prestation 2027', v:4, s:'termine', l:'Terminé', m:'Il y a 4 min', ref:'SS-2026-04813', who:'Koffi Yao, Aïcha Kouassi',
+   ver:[['Scan original importé','Aïcha Kouassi, 5 déc. 2026 à 10:12','Original'],['Version envoyée (4 pages)','5 déc. 2026 à 10:15','Envoyé'],['Signée par Aïcha Kouassi','5 déc. 2026 à 10:16','Signature 1'],['Signée par Koffi Yao, version finale scellée','8 déc. 2026 à 14:32','Final']]},
+  {n:'Bail commercial, Plateau', v:2, s:'ouvert', l:'Ouvert', m:'Il y a 22 min', ref:'SS-2026-04790', who:'Mariam Traoré, Aïcha Kouassi',
+   ver:[['Fichier PDF importé','Aïcha Kouassi, 7 déc. 2026 à 16:40','Original'],['Version envoyée (9 pages)','7 déc. 2026 à 16:52','Envoyé']]},
+  {n:'Contrat cadre, Groupe Akwaba', v:5, s:'termine', l:'Terminé', m:'2 déc.', ref:'SS-2026-04511', who:'Jean-Marc Aka, Aïcha Kouassi, Didier Koné',
+   ver:[['Scan original importé','28 nov. 2026','Original'],['Version envoyée','28 nov. 2026','Envoyé'],['Signée par Aïcha Kouassi','28 nov. 2026','Signature 1'],['Signée par Didier Koné','30 nov. 2026','Signature 2'],['Signée par Jean-Marc Aka, version finale scellée','2 déc. 2026','Final']]},
+  {n:'Devis n° 2026-311, Orion SARL', v:1, s:'brouillon', l:'Brouillon', m:'1 déc.', ref:'SS-2026-04480', who:'Paul Loukou', ver:[['Fichier importé','1 déc. 2026','Original']]},
+];
+const tb = document.getElementById('files'), det = document.getElementById('detail');
+tb.innerHTML = files.map((f, i) => `<tr data-i="${i}" tabindex="0" aria-selected="${i === 0}">
+  <td><div class="doc-name"><span class="doc-ico"></span><span>${f.n}<div class="small muted" style="font-weight:400">Réf. ${f.ref}</div></span></div></td>
+  <td class="hide-sm hide-md muted">${f.v}</td><td><span class="badge b-${f.s}">${f.l}</span></td><td class="hide-sm hide-md muted small">${f.m}</td></tr>`).join('');
+function show(i) {
+  const f = files[i], done = f.s === 'termine';
+  tb.querySelectorAll('tr').forEach(r => r.setAttribute('aria-selected', r.dataset.i == i));
+  det.innerHTML = `
+    <div class="dh"><div class="thumb"><div class="page"><p class="ttl">${f.n}</p><p>${'Lorem ipsum dolor sit amet. '.repeat(14)}</p></div></div>
+      <div><h2>${f.n}</h2><p class="small muted">Réf. ${f.ref}</p><p style="margin-top:8px"><span class="badge b-${f.s}">${f.l}</span></p></div></div>
+    ${done ? `<div class="seal">${icon('shield')}<span><b>Document scellé et verrouillé.</b> Intégrité vérifiée aujourd'hui à 06:00. Toute modification serait détectée.</span></div>` : '<div style="height:18px"></div>'}
+    <h3>Versions</h3>
+    <ol class="versions">${f.ver.map(([t, d, tag], k) => `<li class="${tag === 'Final' ? 'final' : ''}"><span>${t}<time>${d}</time></span><a href="#" onclick="toast('Téléchargement : ${tag}');return false">PDF</a></li>`).join('')}</ol>
+    <dl class="kv">
+      <dt>Signataires</dt><dd>${f.who}</dd>
+      <dt>Dossier</dt><dd>Contrats clients</dd>
+      <dt>Conservation</dt><dd>Jusqu'au 8 décembre 2036 (10 ans)</dd>
+      <dt>Empreinte</dt><dd><code>SHA-256 9f2c…a41e</code></dd>
+    </dl>
+    <div class="dacts">
+      ${done ? `<button class="btn" type="button" onclick="toast('Téléchargement du PDF signé')">${icon('down')}Télécharger le document signé</button>
+      <button class="btn ghost" type="button" onclick="toast('Téléchargement du certificat de preuve')">${icon('shield')}Certificat de preuve</button>` :
+      `<button class="btn" type="button" onclick="toast('Relance envoyée')">Relancer les signataires</button>`}
+    </div>`;
+  if (!reduceMotion) {
+    animate(det, {opacity: [0, 1], x: [10, 0]}, {duration: .25});
+    animate(det.querySelectorAll('.versions li'), {opacity: [0, 1], y: [6, 0]}, {delay: stagger(.06, {startDelay: .1}), duration: .3});
+  }
+}
+tb.addEventListener('click', e => { const r = e.target.closest('tr'); if (r) show(+r.dataset.i); });
+tb.addEventListener('keydown', e => { const r = e.target.closest('tr'); if (r && e.key === 'Enter') show(+r.dataset.i); });
+document.querySelectorAll('.tree button').forEach(b => b.onclick = () => document.querySelectorAll('.tree button').forEach(x => x.setAttribute('aria-current', x === b)));
+show(0);
+</script>
+</body>
+</html>

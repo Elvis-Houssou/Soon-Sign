@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Console Soon Sign</title>
+<link rel="icon" href="../branding/icone-app.svg">
+<link rel="stylesheet" href="styles.css">
+<style>
+  :root{--brand:#1B2FB3}
+  .side{background:var(--graphite);border-color:var(--graphite)}
+  .side .tenant{color:#fff}
+  .side .nav a{color:#B7BBD0}
+  .side .nav a:hover{background:rgba(255,255,255,.07);color:#fff}
+  .side .nav a[aria-current="page"]{background:rgba(255,255,255,.1);color:#fff}
+  .side .tag{font-size:.75rem;color:#B7BBD0;padding:0 8px;margin-top:-18px}
+  .facts{display:flex;flex-wrap:wrap;gap:10px 32px;margin:-8px 0 24px;color:var(--gris)}
+  .facts b{color:var(--graphite);font-size:1.05rem}
+  .dot{width:30px;height:30px;flex:none}
+  .st{font-size:.82rem;font-weight:600}
+  .st.on{color:var(--valide)} .st.trial{color:var(--alerte)} .st.off{color:var(--gris)}
+  .new-row{background:var(--brand-soft)}
+  dialog{border:0;padding:0;margin:0 0 0 auto;height:100%;max-height:none;width:min(440px,100%);background:#fff}
+  dialog::backdrop{background:rgba(23,26,38,.4)}
+  .drawer{padding:24px;display:grid;gap:18px}
+  .drawer .hd{display:flex;justify-content:space-between;align-items:center}
+  .x{border:0;background:var(--papier);border-radius:50%;width:34px;height:34px;display:grid;place-items:center;cursor:pointer}
+  .x svg{width:18px;height:18px}
+  .addr{display:flex;align-items:center;border:1px solid var(--trait);border-radius:var(--r);overflow:hidden}
+  .addr input{border:0;padding:11px 4px 11px 13px;flex:1;min-width:0;outline:none;text-align:right}
+  .addr span{padding-right:13px;color:var(--gris)}
+  .row2{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+  @media (max-width:800px){.hide-sm{display:none}}
+</style>
+</head>
+<body data-nomockbar>
+<div class="shell">
+  <aside class="side">
+    <div class="tenant"><span class="logo" id="soonLogo"></span>soon sign</div>
+    <p class="tag">Console Soon</p>
+    <nav class="nav" aria-label="Console">
+      <a href="#" aria-current="page" data-icon="home"><span>Entreprises</span></a>
+      <a href="#" data-icon="doc"><span>Abonnements et factures</span></a>
+      <a href="#" data-icon="shield"><span>Sécurité et journaux</span></a>
+      <a href="#" data-icon="gear"><span>Réglages</span></a>
+      <a href="index.html" data-icon="x"><span>Quitter la maquette</span></a>
+    </nav>
+  </aside>
+  <main class="main">
+    <div class="top"><div><h1>Entreprises clientes</h1><p class="muted">Chaque entreprise a son espace, sa marque et ses données, séparés des autres.</p></div><button class="btn" id="newBtn" type="button" data-icon="plus">Nouvelle entreprise</button></div>
+    <div class="facts"><span><b id="nb">14</b> entreprises</span><span><b>3 412</b> documents envoyés ce mois-ci</span><span><b>2 450 000 FCFA</b> d'abonnements mensuels</span><span><b>96 %</b> de documents signés sous 48 h</span></div>
+    <div class="panel">
+      <table class="table">
+        <thead><tr><th>Entreprise</th><th class="hide-sm">Adresse</th><th>Plan</th><th class="hide-sm">Utilisateurs</th><th class="hide-sm">Envois du mois</th><th class="hide-sm">Stockage</th><th>Statut</th></tr></thead>
+        <tbody id="rows"></tbody>
+      </table>
+    </div>
+  </main>
+</div>
+
+<dialog id="dlg" aria-labelledby="dt">
+  <form class="drawer" id="form" method="dialog">
+    <div class="hd"><h2 id="dt">Nouvelle entreprise</h2><button class="x" type="button" data-close aria-label="Fermer" data-icon="x"></button></div>
+    <div class="field"><label for="fn">Nom de l'entreprise</label><input class="input" id="fn" required placeholder="Ex. : Assur'Lagune"></div>
+    <div class="field"><label for="fa">Nom de la plateforme</label><input class="input" id="fa" placeholder="Ex. : Assur'Lagune Sign"></div>
+    <div class="field"><label for="fs">Adresse</label><div class="addr"><input id="fs" required aria-label="Sous-domaine"><span>.soonsign.ci</span></div></div>
+    <div class="row2">
+      <div class="field"><label for="fp">Plan</label><select class="input" id="fp"><option>Starter</option><option selected>Business</option><option>Entreprise</option></select></div>
+      <div class="field"><label for="fc">Couleur</label><input class="input" type="color" id="fc" value="#0E7490" style="height:44px;padding:4px"></div>
+    </div>
+    <div class="field"><label for="fe">Email de l'administrateur</label><input class="input" id="fe" type="email" required placeholder="direction@entreprise.ci"><p class="hint">Il recevra une invitation pour créer son mot de passe et personnaliser sa marque.</p></div>
+    <label style="display:flex;gap:10px;align-items:center"><input type="checkbox" checked style="width:18px;height:18px;accent-color:var(--brand)"> Période d'essai de 30 jours</label>
+    <button class="btn lg" type="submit">Créer l'espace</button>
+  </form>
+</dialog>
+
+<script src="https://cdn.jsdelivr.net/npm/gsap@3.13.0/dist/gsap.min.js"></script>
+<script src="app.js"></script>
+<script type="module">
+import { animate } from 'https://cdn.jsdelivr.net/npm/motion@12/+esm';
+document.documentElement.style.setProperty('--brand', '#1B2FB3');
+document.getElementById('soonLogo').innerHTML = SYMBOL('#fff', '#C9B2F2');
+const list = [
+  ['Les Métis','LM','#0F6B4F','lesmetis.soonsign.ci','Business',24,'612','2,1 Go','on'],
+  ['Cabinet Koné & Associés','KA','#8C1D3A','sign.cabinet-kone.ci','Entreprise',58,'1 204','6,8 Go','on'],
+  ['Groupe Akwaba Immobilier','GA','#C2410C','akwaba.soonsign.ci','Business',17,'388','1,4 Go','on'],
+  ['Clinique Les Palmiers','CP','#0E7490','palmiers.soonsign.ci','Starter',3,'41','0,2 Go','trial'],
+  ['Transit Bassam Logistique','TB','#4338CA','tbl.soonsign.ci','Starter',2,'0','0 Go','off'],
+];
+const label = {on:'Actif', trial:'Essai, 18 jours restants', off:'Suspendu'};
+const row = ([n, m, c, a, p, u, e, s, st]) => `<tr><td><div class="doc-name"><span class="dot">${logoHTML({key:'x', mono:m, color:c})}</span>${n}</div></td><td class="hide-sm muted small">${a}</td><td>${p}</td><td class="hide-sm">${u}</td><td class="hide-sm">${e}</td><td class="hide-sm">${s}</td><td><span class="st ${st}">${label[st] || st}</span></td></tr>`;
+document.getElementById('rows').innerHTML = list.map(row).join('');
+
+const dlg = document.getElementById('dlg'), $ = id => document.getElementById(id);
+$('newBtn').onclick = () => { dlg.showModal(); if (!reduceMotion) animate('.drawer', {x: [60, 0], opacity: [0, 1]}, {duration: .3}); };
+dlg.addEventListener('click', e => { if (e.target === dlg || e.target.closest('[data-close]')) dlg.close(); });
+$('fn').oninput = e => { const v = e.target.value; $('fa').placeholder = v ? `${v} Sign` : "Ex. : Assur'Lagune Sign"; $('fs').value = v.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 24); };
+$('form').addEventListener('submit', e => {
+  const n = $('fn').value.trim();
+  const mono = n.split(/\s+/).filter(w => w.length > 2).slice(0, 2).map(w => w[0].toUpperCase()).join('') || n[0].toUpperCase();
+  const tb = $('rows');
+  tb.insertAdjacentHTML('afterbegin', row([n, mono, $('fc').value, `${$('fs').value}.soonsign.ci`, $('fp').value, 1, '0', '0 Go', 'trial']));
+  tb.firstElementChild.classList.add('new-row');
+  $('nb').textContent = +$('nb').textContent + 1;
+  toast(`Espace créé. Invitation envoyée à ${$('fe').value}`);
+  if (!reduceMotion) gsap.from(tb.firstElementChild, {opacity: 0, y: -12, duration: .4, ease: 'power2.out'});
+  $('form').reset();
+});
+</script>
+</body>
+</html>

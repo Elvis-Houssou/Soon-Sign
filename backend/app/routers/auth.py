@@ -2,13 +2,16 @@ from datetime import timedelta
 from typing import Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Request, Response
+import logging
+
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, Response
 from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app import clock
+from app.config import Settings
 from app.mailer import Mailer, get_mailer, render
 from app.models import Tenant, User
 from app.security import (COOKIE, current_user, hash_password, hash_token, issue_session, new_link_token,
@@ -16,6 +19,7 @@ from app.security import (COOKIE, current_user, hash_password, hash_token, issue
 from app.tenancy import current_tenant, tenant_db
 
 router = APIRouter()
+log = logging.getLogger(__name__)
 
 # Verified when the user is missing so a wrong email costs as much as a wrong password.
 _DUMMY_HASH = hash_password("soon-sign-dummy-password")
@@ -45,8 +49,32 @@ def _norm(email: str) -> str:
     return email.strip().lower()
 
 
-def _link(request: Request, tenant: Tenant, path: str, token: str) -> str:
-    return f"https://{tenant.slug}.{request.app.state.settings.platform_domain}/{path}/{token}"
+def _link(settings: Settings, tenant: Tenant, path: str, token: str) -> str:
+    return f"https://{tenant.slug}.{settings.platform_domain}/{path}/{token}"
+
+
+async def _send_quietly(mailer: Mailer, to: str, subject: str, html: str, tenant: Tenant) -> None:
+    try:
+        await mailer.send(to, subject, html, tenant)
+    except Exception:
+        log.exception("Échec d'envoi de l'email à %s", to)
+
+
+async def invite_user(session: AsyncSession, tenant: Tenant, email: str, full_name: str, role: str,
+                      mailer: Mailer, settings: Settings) -> User:
+    """Creates the user with a 7-day single-use link and emails it. 409 if the email is taken."""
+    token, token_hash = new_link_token()
+    user = User(tenant_id=tenant.id, email=_norm(email), full_name=full_name.strip(), role=role,
+                invite_token_hash=token_hash, invite_expires_at=clock.now() + timedelta(days=7))
+    session.add(user)
+    try:
+        await session.flush()
+    except IntegrityError:
+        raise HTTPException(409, "Un collaborateur utilise déjà cet email")
+    html = render("invitation", tenant=tenant, full_name=user.full_name,
+                  link=_link(settings, tenant, "invitation", token))
+    await mailer.send(user.email, f"Invitation à rejoindre {tenant.app_name}", html, tenant)
+    return user
 
 
 async def _user_by_email(session: AsyncSession, email: str) -> User | None:
@@ -89,7 +117,7 @@ async def set_password(body: SetPassword, session: AsyncSession = Depends(tenant
 
 
 @router.post("/api/auth/forgot", status_code=204)
-async def forgot(body: Forgot, request: Request, tenant: Tenant = Depends(current_tenant),
+async def forgot(body: Forgot, request: Request, background: BackgroundTasks, tenant: Tenant = Depends(current_tenant),
                  session: AsyncSession = Depends(tenant_db), mailer: Mailer = Depends(get_mailer)) -> None:
     user = await _user_by_email(session, body.email)
     if user is None:
@@ -98,8 +126,10 @@ async def forgot(body: Forgot, request: Request, tenant: Tenant = Depends(curren
     user.invite_expires_at = clock.now() + timedelta(hours=1)
     await session.flush()
     html = render("reinitialisation", tenant=tenant, full_name=user.full_name,
-                  link=_link(request, tenant, "reinitialiser", token))
-    await mailer.send(user.email, f"Réinitialisation de votre mot de passe {tenant.app_name}", html, tenant)
+                  link=_link(request.app.state.settings, tenant, "reinitialiser", token))
+    # Sent after the response so neither latency nor a provider error reveals that the account exists.
+    background.add_task(_send_quietly, mailer, user.email,
+                        f"Réinitialisation de votre mot de passe {tenant.app_name}", html, tenant)
 
 
 @router.get("/api/team")
@@ -113,17 +143,8 @@ async def team(_: User = Depends(require_admin), session: AsyncSession = Depends
 async def invite(body: Invite, request: Request, _: User = Depends(require_admin),
                  tenant: Tenant = Depends(current_tenant), session: AsyncSession = Depends(tenant_db),
                  mailer: Mailer = Depends(get_mailer)) -> dict:
-    token, token_hash = new_link_token()
-    user = User(tenant_id=tenant.id, email=_norm(body.email), full_name=body.full_name.strip(), role=body.role,
-                invite_token_hash=token_hash, invite_expires_at=clock.now() + timedelta(days=7))
-    session.add(user)
-    try:
-        await session.flush()
-    except IntegrityError:
-        raise HTTPException(409, "Un collaborateur utilise déjà cet email")
-    html = render("invitation", tenant=tenant, full_name=user.full_name,
-                  link=_link(request, tenant, "invitation", token))
-    await mailer.send(user.email, f"Invitation à rejoindre {tenant.app_name}", html, tenant)
+    user = await invite_user(session, tenant, body.email, body.full_name, body.role, mailer,
+                             request.app.state.settings)
     return {"id": str(user.id), "email": user.email, "full_name": user.full_name, "role": user.role,
             "invited": True}
 

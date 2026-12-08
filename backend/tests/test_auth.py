@@ -1,3 +1,4 @@
+import jwt
 import pytest
 
 from app.config import Settings
@@ -169,4 +170,41 @@ def test_default_secret_refused_in_prod():
     with pytest.raises(RuntimeError):
         create_app(Settings(_env_file=None, env="prod"))
     create_app(Settings(_env_file=None, env="test"))
-    create_app(Settings(_env_file=None, env="prod", jwt_secret="un-vrai-secret"))
+    with pytest.raises(RuntimeError):  # value shipped in .env.example
+        create_app(Settings(_env_file=None, env="prod", jwt_secret="CHANGE_ME"))
+    with pytest.raises(RuntimeError):  # under 32 bytes
+        create_app(Settings(_env_file=None, env="prod", jwt_secret="x" * 31))
+    create_app(Settings(_env_file=None, env="prod", jwt_secret="x" * 32))
+
+
+async def test_token_without_typ_rejected(tenant_client, make_user, settings):
+    c = await tenant_client("lesmetis"); user = await make_user(c.tenant, "a@x.ci", "motdepasse-123")
+    forged = jwt.encode({"sub": str(user.id), "tid": str(c.tenant.id), "exp": 4102444800},
+                        settings.jwt_secret, algorithm="HS256")
+    c.cookies.set("ss_session", forged)
+    assert (await c.get("/api/auth/me")).status_code == 401
+
+
+async def test_invalid_role_french_422(admin_login):
+    c = await admin_login("lesmetis")
+    r = await c.post("/api/team/invite", json={"email": "k@x.ci", "full_name": "K", "role": "boss"})
+    assert r.status_code == 422 and r.json()["detail"] == "Données invalides" and r.json()["errors"]
+
+
+async def test_forgot_hides_mailer_failure(app, tenant_client, make_user):
+    class Broken:
+        async def send(self, *a, **kw):
+            raise RuntimeError("Resend indisponible")
+
+    app.state.mailer = Broken()
+    c = await tenant_client("lesmetis"); await make_user(c.tenant, "a@x.ci", "motdepasse-123")
+    assert (await c.post("/api/auth/forgot", json={"email": "a@x.ci"})).status_code == 204
+
+
+async def test_team_is_scoped_to_tenant(admin_login, make_user):
+    a = await admin_login("lesmetis"); b = await admin_login("kone")
+    other = await make_user(b.tenant, "b@kone.ci", "motdepasse-123")
+    assert (await a.delete(f"/api/team/{other.id}")).status_code == 404
+    emails = {m["email"] for m in (await a.get("/api/team")).json()}
+    assert emails == {"admin@lesmetis.ci"}
+    assert "b@kone.ci" in {m["email"] for m in (await b.get("/api/team")).json()}

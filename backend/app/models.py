@@ -2,16 +2,21 @@ import uuid
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import ARRAY, CHAR, DateTime, ForeignKey, Integer, func
+from sqlalchemy import ARRAY, CHAR, DateTime, ForeignKey, ForeignKeyConstraint, Integer, Text, UniqueConstraint, func
 from sqlalchemy.dialects.postgresql import INET, JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 # Schema source of truth is migrations/versions/*.py; keep these mappings in sync.
+# Tenant references are composite (tenant_id, x_id) FKs: FK checks bypass RLS.
+
+
+def _ref(col: str, table: str) -> ForeignKeyConstraint:
+    return ForeignKeyConstraint(["tenant_id", col], [f"{table}.tenant_id", f"{table}.id"])
 
 
 class Base(DeclarativeBase):
     __mapper_args__ = {"eager_defaults": True}  # fetch server defaults via RETURNING
-    type_annotation_map = {datetime: DateTime(timezone=True)}
+    type_annotation_map = {datetime: DateTime(timezone=True), str: Text}
 
 
 class Entity(Base):
@@ -46,6 +51,7 @@ class PlatformAdmin(Entity):
 
 class User(TenantScoped, Entity):
     __tablename__ = "users"
+    __table_args__ = (UniqueConstraint("tenant_id", "email"), UniqueConstraint("tenant_id", "id"))
     email: Mapped[str]
     full_name: Mapped[str]
     password_hash: Mapped[str | None]
@@ -56,13 +62,15 @@ class User(TenantScoped, Entity):
 
 class Folder(TenantScoped, Entity):
     __tablename__ = "folders"
-    parent_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("folders.id"))
+    __table_args__ = (UniqueConstraint("tenant_id", "id"), _ref("parent_id", "folders"))
+    parent_id: Mapped[uuid.UUID | None]
     name: Mapped[str]
 
 
 class Document(TenantScoped, Entity):
     __tablename__ = "documents"
-    folder_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("folders.id"))
+    __table_args__ = (UniqueConstraint("tenant_id", "id"), _ref("folder_id", "folders"), _ref("created_by", "users"))
+    folder_id: Mapped[uuid.UUID | None]
     ref: Mapped[str] = mapped_column(unique=True)
     title: Mapped[str]
     status: Mapped[str] = mapped_column(server_default="draft")
@@ -72,7 +80,7 @@ class Document(TenantScoped, Entity):
     initials_each_page: Mapped[bool] = mapped_column(server_default="false")
     message: Mapped[str] = mapped_column(server_default="")
     expires_at: Mapped[datetime | None]
-    created_by: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"))
+    created_by: Mapped[uuid.UUID]
     sent_at: Mapped[datetime | None]
     completed_at: Mapped[datetime | None]
     deleted_at: Mapped[datetime | None]
@@ -81,7 +89,8 @@ class Document(TenantScoped, Entity):
 
 class DocumentVersion(TenantScoped, Entity):
     __tablename__ = "document_versions"
-    document_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("documents.id"))
+    __table_args__ = (UniqueConstraint("document_id", "seq"), _ref("document_id", "documents"))
+    document_id: Mapped[uuid.UUID]
     seq: Mapped[int]
     kind: Mapped[str]  # original | sent | signed | final | certificate
     storage_key: Mapped[str]
@@ -92,7 +101,8 @@ class DocumentVersion(TenantScoped, Entity):
 
 class Signer(TenantScoped, Entity):
     __tablename__ = "signers"
-    document_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("documents.id"))
+    __table_args__ = (UniqueConstraint("tenant_id", "id"), _ref("document_id", "documents"))
+    document_id: Mapped[uuid.UUID]
     position: Mapped[int]
     full_name: Mapped[str]
     email: Mapped[str]
@@ -116,8 +126,9 @@ class Signer(TenantScoped, Entity):
 
 class Event(TenantScoped, Entity):
     __tablename__ = "events"
-    document_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("documents.id"))
-    signer_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("signers.id"))
+    __table_args__ = (_ref("document_id", "documents"), _ref("signer_id", "signers"))
+    document_id: Mapped[uuid.UUID]
+    signer_id: Mapped[uuid.UUID | None]
     type: Mapped[str]
     ip: Mapped[str | None] = mapped_column(INET)
     user_agent: Mapped[str | None]

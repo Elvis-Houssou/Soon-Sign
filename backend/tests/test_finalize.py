@@ -1,3 +1,4 @@
+import hashlib
 import io
 import uuid
 from datetime import UTC, datetime, timedelta
@@ -8,6 +9,7 @@ from pypdf import PdfReader
 from app.config import Settings
 from app.main import create_app
 from app.models import Document, Event, Signer, Tenant
+from app.services import signing
 from app.services.certificate import certificate_pdf
 from app.services.seal import seal
 from tests.pdf_helpers import append_incremental_text, validate_first_signature
@@ -22,10 +24,9 @@ def make_signed_case():
         tid, did, sid = uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
         t0 = datetime(2026, 12, 8, 9, 30, tzinfo=UTC)
         tenant = Tenant(id=tid, name="Les Métis", app_name="Les Métis Sign", slug="lesmetis")
-        doc = Document(id=did, tenant_id=tid, ref="SS-2026-04813", title=title, signature_level=level,
-                       completed_at=t0 + timedelta(minutes=5))
+        doc = Document(id=did, tenant_id=tid, ref="SS-2026-04813", title=title, signature_level=level)
         signer = Signer(id=sid, tenant_id=tid, document_id=did, position=0, full_name="Koffi Yao", email="koffi@x.ci",
-                        role="signer", status="signed", signed_at=t0 + timedelta(minutes=4))
+                        role="signer", status="signed")
         ev = lambda type_, minutes, **kw: Event(tenant_id=tid, document_id=did, signer_id=sid, type=type_,  # noqa: E731
                                                created_at=t0 + timedelta(minutes=minutes), **kw)
         events = [Event(tenant_id=tid, document_id=did, type="sent", created_at=t0, data={}),
@@ -85,29 +86,66 @@ async def test_finalize_versions_event_and_copies(member_login, draft_doc, publi
     assert (cert.seq, cert.label) == (5, "Certificat de preuve")
     sealed = storage.get(final.storage_key)
     assert sealed.startswith(b"%PDF") and b"/ByteRange" in sealed
-    assert final.sha256 in _text(storage.get(cert.storage_key))
+    assert hashlib.sha256(sealed).hexdigest() == final.sha256
+    assert f"{final.sha256}" in _text(storage.get(cert.storage_key))
     assert (await last_event(doc, "completed")).type == "completed"
     copies = [m for m in outbox[n:] if m.attachments]
     assert sorted(m.to for m in copies) == ["a@x.ci", "cc@x.ci", "member@lesmetis.ci"]
+    assert len(outbox) - n == 3  # the sender gets the completion email only, not also "Awa a signé"
     m = copies[0]
     assert m.subject == '« Bail: "lot" 3/4 » est signé par tous'
     assert dict(m.attachments) == {"Bail lot 34 - signé.pdf": sealed, "Certificat de preuve.pdf": storage.get(cert.storage_key)}
 
 
-async def test_missing_seal_rolls_back_signature(sent_doc, public_client, app, tmp_path, versions_of):
+FINAL_FAIL = "La finalisation a échoué. Réessayez dans quelques instants."
+
+
+async def test_missing_seal_returns_503_and_rolls_back(sent_doc, public_client, app, tmp_path, versions_of):
     t, doc = await sent_doc(level="simple", signers=["a@x.ci"])
-    app.state.settings = app.state.settings.model_copy(update={"seal_p12_path": tmp_path / "absent.p12"})
+    good = app.state.settings
+    app.state.settings = good.model_copy(update={"seal_p12_path": tmp_path / "absent.p12"})
     c = await public_client("lesmetis")
-    with pytest.raises(FileNotFoundError):
-        await c.post(f"/api/sign/{t}/sign", json={"approved": True, "full_name": "A", "place": "A", "typed_name": "A"})
+    r = await c.post(f"/api/sign/{t}/sign", json={"approved": True, "full_name": "A", "place": "A", "typed_name": "A"})
+    assert r.status_code == 503 and r.json()["detail"] == FINAL_FAIL
     assert await doc_status(doc) == "sent" and [v.kind for v in await versions_of(doc)] == ["original", "sent"]
+    app.state.settings = good
+    r = await c.post(f"/api/sign/{t}/sign", json={"approved": True, "full_name": "A", "place": "A", "typed_name": "A"})
+    assert r.json()["document_status"] == "completed"
 
 
-def test_prod_requires_seal_file(tmp_path, dev_seal):
+async def test_seal_failure_once_then_retry(sent_doc, public_client, versions_of, outbox, monkeypatch):
+    t, doc = await sent_doc(level="advanced", signers=["a@x.ci"])
+    c = await public_client("lesmetis")
+    real, calls = signing.seal, []
+
+    def flaky(*a, **kw):
+        calls.append(1)
+        if len(calls) == 1:
+            raise RuntimeError("panne")
+        return real(*a, **kw)
+
+    monkeypatch.setattr(signing, "seal", flaky)
+    await c.post(f"/api/sign/{t}/otp")
+    body = {"approved": True, "full_name": "A", "place": "A", "typed_name": "A", "otp": outbox[-1].otp_code}
+    r = await c.post(f"/api/sign/{t}/sign", json=body)
+    assert r.status_code == 503 and r.json()["detail"] == FINAL_FAIL
+    assert [v.kind for v in await versions_of(doc)] == ["original", "sent"]
+    assert (await c.get(f"/api/sign/{t}")).status_code == 200  # still signable, same code still valid
+    r = await c.post(f"/api/sign/{t}/sign", json=body)
+    assert r.status_code == 200 and r.json()["document_status"] == "completed"
+    assert [v.kind for v in await versions_of(doc)] == ["original", "sent", "signed", "final", "certificate"]
+
+
+def test_prod_seal_checks(tmp_path, dev_seal, prod_seal):
     prod = dict(_env_file=None, env="prod", jwt_secret="x" * 32)
-    with pytest.raises(RuntimeError, match="SS_SEAL_P12_PATH"):
-        create_app(Settings(**prod, seal_p12_path=tmp_path / "absent.p12"))
-    create_app(Settings(**prod, seal_p12_path=dev_seal.path))
+    cases = [({"seal_p12_path": tmp_path / "absent.p12"}, "introuvable"),
+             ({"seal_p12_path": prod_seal.path}, "mot de passe"),  # dev default password
+             ({"seal_p12_path": prod_seal.path, "seal_p12_password": "faux"}, "illisible"),
+             ({"seal_p12_path": dev_seal.path, "seal_p12_password": dev_seal.password}, "développement")]
+    for overrides, msg in cases:
+        with pytest.raises(RuntimeError, match=msg):
+            create_app(Settings(**prod, **overrides))
+    create_app(Settings(**prod, seal_p12_path=prod_seal.path, seal_p12_password=prod_seal.password))
 
 
 def test_certificate_contents(make_signed_case):
@@ -115,7 +153,7 @@ def test_certificate_contents(make_signed_case):
     txt = _text(certificate_pdf(**case))
     for needle in ("Contrat de prestation 2027", "SS-2026-04813", "Les Métis", "Koffi Yao", "k***@x.ci",
                    "a lu les 4 pages", "08/12/2026 09:34 GMT", "08/12/2026 09:33 GMT", "41.66.10.5",
-                   "Mozilla/5.0 Test", "ab" * 32):
+                   "Mozilla/5.0 Test", "ab" * 32, "Finalisé le : 08/12/2026 09:35 GMT", "Signé le 08/12/2026 09:34 GMT"):
         assert needle in txt, needle
     assert txt.index("Envoi") < txt.index("Ouverture") < txt.index("Signature –") < txt.index("Document finalisé")
 

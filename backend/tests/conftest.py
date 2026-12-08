@@ -45,6 +45,32 @@ def dev_seal(tmp_path_factory) -> DevSeal:
 
 
 @pytest.fixture(scope="session")
+def prod_seal(tmp_path_factory) -> DevSeal:
+    """A seal issued by a (test) CA, as production uses: not self-signed, not the dev CN."""
+    from datetime import UTC, datetime, timedelta
+
+    from cryptography import x509
+    from cryptography.hazmat.primitives import hashes
+    from cryptography.hazmat.primitives.asymmetric import rsa
+    from cryptography.hazmat.primitives.serialization import BestAvailableEncryption, pkcs12
+    from cryptography.x509.oid import NameOID
+
+    def name(cn):
+        return x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, cn)])
+
+    now = datetime.now(UTC)
+    ca_key, key = (rsa.generate_private_key(public_exponent=65537, key_size=2048) for _ in range(2))
+    cert = (x509.CertificateBuilder().subject_name(name("Soon Sign Seal")).issuer_name(name("Test CA"))
+            .public_key(key.public_key()).serial_number(x509.random_serial_number())
+            .not_valid_before(now).not_valid_after(now + timedelta(days=30)).sign(ca_key, hashes.SHA256()))
+    password = "mot-de-passe-prod"
+    p12 = pkcs12.serialize_key_and_certificates(b"seal", key, cert, None, BestAvailableEncryption(password.encode()))
+    path = tmp_path_factory.mktemp("prod-seal") / "seal.p12"
+    path.write_bytes(p12)
+    return DevSeal(p12, password, cert, path)
+
+
+@pytest.fixture(scope="session")
 def settings(dev_seal) -> Settings:
     base = Settings(_env_file=None)
     urls = ("database_url", "console_database_url", "migrations_database_url")

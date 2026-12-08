@@ -117,9 +117,11 @@ async def sign(body: signing.SignIn, request: Request, background: BackgroundTas
                              settings=request.app.state.settings)
     sender = await session.get(User, doc.created_by)
     name = body.full_name.strip()
-    mails: list[Mail] = [(sender.email, f"{name} a signé « {doc.title} »",
-                          render("signed_notice", tenant=tenant, sender=sender.full_name, full_name=name,
-                                 title=doc.title, ref=doc.ref))]
+    mails: list[Mail] = []
+    if doc.status != "completed":  # on completion the sender gets the final copies instead
+        mails.append((sender.email, f"{name} a signé « {doc.title} »",
+                      render("signed_notice", tenant=tenant, sender=sender.full_name, full_name=name,
+                             title=doc.title, ref=doc.ref)))
     nxt = await signing.notify_next(session, doc)
     if nxt is not None:
         mails.append(_invite(request, tenant, sender, doc, nxt))

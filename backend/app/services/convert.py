@@ -17,12 +17,13 @@ from reportlab.pdfgen import canvas
 _SOFFICE = ["soffice"]  # tests swap in a fake converter
 _SOFFICE_TIMEOUT_S = 60
 _UNREADABLE = "Ce PDF est protégé ou illisible. Exportez-le sans mot de passe puis réessayez."
+_SIGNED = "Ce PDF contient déjà une signature électronique. Importez la version non signée."
 
 
 class ConversionError(Exception):
-    def __init__(self, message_fr: str):
+    def __init__(self, message_fr: str, status: int = 400):
         super().__init__(message_fr)
-        self.message_fr = message_fr
+        self.message_fr, self.status = message_fr, status
 
 
 def kind(data: bytes) -> str | None:
@@ -45,6 +46,10 @@ def _reader(pdf: bytes) -> PdfReader:
         reader = PdfReader(io.BytesIO(pdf))
         if reader.is_encrypted or len(reader.pages) == 0:
             raise ConversionError(_UNREADABLE)
+        # A filled signature field or DocMDP permissions would make our certification seal impossible at the end.
+        if "/Perms" in reader.trailer["/Root"] or any(
+                f.get("/FT") == "/Sig" and f.get("/V") is not None for f in (reader.get_fields() or {}).values()):
+            raise ConversionError(_SIGNED, 422)
         return reader
     except ConversionError:
         raise

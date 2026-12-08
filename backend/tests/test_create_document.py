@@ -1,3 +1,4 @@
+import asyncio
 import io
 import re
 import shutil
@@ -88,6 +89,28 @@ async def test_encrypted_pdf_rejected(member_login, fixture_bytes):
     c = await member_login("lesmetis")
     r = await c.post("/api/documents", data={"title": "x"}, files=pdf_file(fixture_bytes, "encrypted.pdf"))
     assert r.status_code == 400 and "protégé" in r.json()["detail"]
+
+
+def _approval_signed(pdf: bytes, dev_seal) -> bytes:
+    from pyhanko.pdf_utils.incremental_writer import IncrementalPdfFileWriter
+    from pyhanko.sign import signers
+
+    signer = signers.SimpleSigner.load_pkcs12_data(dev_seal.p12, [], dev_seal.password.encode())
+    w = IncrementalPdfFileWriter(io.BytesIO(pdf))
+    return signers.PdfSigner(signers.PdfSignatureMetadata(field_name="Autre"), signer).sign_pdf(w).getvalue()
+
+
+async def test_already_signed_pdf_rejected(member_login, fixture_bytes, dev_seal):
+    from app.services.seal import seal
+
+    c = await member_login("lesmetis")
+    pdf = fixture_bytes("portrait_4p.pdf")
+    # pyhanko runs its own event loop: build the signed PDFs in a worker thread, as the app does
+    sealed = await asyncio.to_thread(lambda: seal(pdf, p12=dev_seal.p12, password=dev_seal.password))
+    for signed in (sealed, await asyncio.to_thread(_approval_signed, pdf, dev_seal)):
+        r = await c.post("/api/documents", data={"title": "x"}, files=[("files", ("c.pdf", signed, "application/pdf"))])
+        assert r.status_code == 422
+        assert r.json()["detail"] == "Ce PDF contient déjà une signature électronique. Importez la version non signée."
 
 
 async def test_too_large_and_wrong_type(member_login):

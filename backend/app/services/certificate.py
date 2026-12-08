@@ -44,10 +44,11 @@ def certificate_pdf(document: Document, signers: list[Signer], events: list[Even
     for e in events:
         by_signer.setdefault((e.signer_id, e.type), e)  # first event of each type per signer
     names = {s.id: s.full_name for s in signers}
+    completed = by_signer.get((None, "completed"))
 
     story = [p("Certificat de preuve", h1),
              p(f"<b>Document :</b> {_t(document.title)}"), p(f"<b>Référence :</b> {_t(document.ref)}"),
-             p(f"<b>Entreprise :</b> {_t(tenant.name)}"), p(f"<b>Finalisé le :</b> {gmt(document.completed_at)}"),
+             p(f"<b>Entreprise :</b> {_t(tenant.name)}"), p(f"<b>Finalisé le :</b> {gmt(completed and completed.created_at)}"),
              p("Signataires", h2)]
     for s in signers:
         signed = by_signer.get((s.id, "signed"))
@@ -60,7 +61,7 @@ def certificate_pdf(document: Document, signers: list[Signer], events: list[Even
                   p(f"Niveau : {_t(LEVELS.get(data.get('level', document.signature_level), ''))}")]
         if otp:
             story.append(p(f"Code de vérification validé le {gmt(otp.created_at)}"))
-        story += [p(f"Lecture : {reading}"), p(f"Signé le {gmt(s.signed_at)}"),
+        story += [p(f"Lecture : {reading}"), p(f"Signé le {gmt(signed and signed.created_at)}"),
                   p(f"Adresse IP : {_t(signed.ip if signed else '—')} — Appareil : "
                     f"{_t(signed.user_agent if signed and signed.user_agent else '—')}"),
                   Spacer(1, 3 * mm)]

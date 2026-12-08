@@ -166,7 +166,7 @@ async def test_mail_branding(make_tenant):
     assert "avec Soon Sign" not in render("invitation", tenant=ent, full_name="K", link="https://x")
 
 
-def test_default_secret_refused_in_prod(dev_seal):
+def test_default_secret_refused_in_prod(prod_seal):
     with pytest.raises(RuntimeError):
         create_app(Settings(_env_file=None, env="prod"))
     create_app(Settings(_env_file=None, env="test"))
@@ -174,7 +174,8 @@ def test_default_secret_refused_in_prod(dev_seal):
         create_app(Settings(_env_file=None, env="prod", jwt_secret="CHANGE_ME"))
     with pytest.raises(RuntimeError):  # under 32 bytes
         create_app(Settings(_env_file=None, env="prod", jwt_secret="x" * 31))
-    create_app(Settings(_env_file=None, env="prod", jwt_secret="x" * 32, seal_p12_path=dev_seal.path))
+    create_app(Settings(_env_file=None, env="prod", jwt_secret="x" * 32, seal_p12_path=prod_seal.path,
+                        seal_p12_password=prod_seal.password))
 
 
 async def test_token_without_typ_rejected(tenant_client, make_user, settings):

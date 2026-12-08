@@ -1,3 +1,5 @@
+from cryptography.hazmat.primitives.serialization import pkcs12
+from cryptography.x509.oid import NameOID
 from fastapi import FastAPI, Request
 from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
@@ -13,14 +15,32 @@ from app.storage import router as files_router
 from app.tenancy import router as tenancy_router
 
 
+def _check_seal(settings: Settings) -> None:
+    """Prod fails fast on a seal that would only break (or carry no weight) at the first completed document."""
+    path = settings.seal_p12_path
+    if not path.is_file():
+        raise RuntimeError(f"SS_SEAL_P12_PATH : certificat de scellement introuvable ({path})")
+    if settings.seal_p12_password in {Settings.model_fields["seal_p12_password"].default, "CHANGE_ME"}:
+        raise RuntimeError("SS_SEAL_P12_PASSWORD : le mot de passe de développement est refusé en production")
+    try:
+        key, cert, _ = pkcs12.load_key_and_certificates(path.read_bytes(), settings.seal_p12_password.encode())
+    except Exception:
+        key = cert = None
+    if key is None or cert is None:
+        raise RuntimeError(f"SS_SEAL_P12_PATH : certificat de scellement illisible ({path}), vérifiez le mot de passe")
+    cn = [a.value for a in cert.subject.get_attributes_for_oid(NameOID.COMMON_NAME)]
+    if cert.issuer == cert.subject or "Soon Sign Dev Seal" in cn:
+        raise RuntimeError("SS_SEAL_P12_PATH : certificat de développement (auto-signé) refusé en production")
+
+
 def create_app(settings: Settings | None = None) -> FastAPI:
     app = FastAPI(title="Soon Sign")
     settings = settings or Settings()
     weak = {Settings.model_fields["jwt_secret"].default, "CHANGE_ME"}
     if settings.env == "prod" and (settings.jwt_secret in weak or len(settings.jwt_secret.encode()) < 32):
         raise RuntimeError("SS_JWT_SECRET doit être un secret d'au moins 32 octets en production")
-    if settings.env == "prod" and not settings.seal_p12_path.is_file():
-        raise RuntimeError(f"SS_SEAL_P12_PATH : certificat de scellement introuvable ({settings.seal_p12_path})")
+    if settings.env == "prod":
+        _check_seal(settings)
     app.state.settings = settings
     app.state.mailer = (ResendMailer(settings.resend_api_key, settings.platform_domain)
                         if settings.mail_backend == "resend" else ConsoleMailer())
@@ -31,7 +51,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @app.exception_handler(ConversionError)
     async def conversion_failed(request: Request, exc: ConversionError) -> JSONResponse:
-        return JSONResponse({"detail": exc.message_fr}, 400)
+        return JSONResponse({"detail": exc.message_fr}, exc.status)
 
     @app.get("/api/health")
     async def health() -> dict[str, str]:

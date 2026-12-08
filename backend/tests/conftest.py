@@ -11,6 +11,7 @@ import httpx
 import pytest
 from alembic import command
 from alembic.config import Config
+from sqlalchemy import select
 from sqlalchemy.engine import make_url
 
 from app import clock, db
@@ -190,3 +191,19 @@ def frozen_time(monkeypatch):
     ft = FrozenTime(datetime(2026, 12, 8, 12, 0, tzinfo=UTC))
     monkeypatch.setattr(clock, "now", lambda: ft.current)
     return ft
+
+
+@pytest.fixture
+def fixture_bytes():
+    return lambda name: (Path(__file__).parent / "fixtures" / name).read_bytes()
+
+
+@pytest.fixture
+def versions_of(console_session):
+    """versions_of(document_id) -> list[DocumentVersion] ordered by seq, read directly from the database."""
+    async def read(document_id) -> list[DocumentVersion]:
+        async with console_session() as s:
+            q = select(DocumentVersion).where(DocumentVersion.document_id == uuid.UUID(str(document_id)))
+            return list((await s.execute(q.order_by(DocumentVersion.seq))).scalars())
+
+    return read

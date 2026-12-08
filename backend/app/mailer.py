@@ -7,6 +7,7 @@ from dataclasses import dataclass, field
 import httpx
 from fastapi import Request
 
+from app.config import Settings
 from app.models import Tenant
 
 log = logging.getLogger(__name__)
@@ -47,6 +48,11 @@ TEMPLATES = {
         "<p>Bonjour {sender},</p>"
         "<p>{full_name} a refusé de signer le document « {title} » ({ref}).</p>"
         "<p>Motif : {reason}</p>"
+    ),
+    "expired_notice": (
+        "<p>Bonjour {sender},</p>"
+        "<p>Le document « {title} » ({ref}) a expiré le {date} sans avoir été signé par tous les signataires. "
+        "Les liens de signature ne fonctionnent plus.</p>"
     ),
     "completed": (
         "<p>Bonjour {full_name},</p>"
@@ -116,6 +122,12 @@ class ResendMailer(Mailer):
             r = await client.post("https://api.resend.com/emails", json=payload,
                                   headers={"Authorization": f"Bearer {self.api_key}"})
             r.raise_for_status()
+
+
+def make_mailer(settings: Settings) -> Mailer:
+    if settings.mail_backend == "resend":
+        return ResendMailer(settings.resend_api_key, settings.platform_domain)
+    return ConsoleMailer()
 
 
 def get_mailer(request: Request) -> Mailer:

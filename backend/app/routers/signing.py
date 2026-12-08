@@ -124,7 +124,7 @@ async def sign(body: signing.SignIn, request: Request, background: BackgroundTas
                              title=doc.title, ref=doc.ref)))
     nxt = await signing.notify_next(session, doc)
     if nxt is not None:
-        mails.append(_invite(request, tenant, sender, doc, nxt))
+        mails.append(_invite(request.app.state.settings, tenant, sender, doc, nxt))
     if doc.status == "completed":
         files = await signing.final_copies(session, doc, storage)
         everyone = (await session.execute(select(Signer).where(Signer.document_id == doc.id)

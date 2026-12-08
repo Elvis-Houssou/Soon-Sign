@@ -31,3 +31,4 @@ class Settings(BaseSettings):
     otp_ttl_minutes: int = 10
     otp_max_attempts: int = 5
     session_hours: int = 12
+    ops_email: str = ""  # integrity alerts of the daily job; empty: logged only

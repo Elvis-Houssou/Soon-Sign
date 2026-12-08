@@ -126,7 +126,10 @@ class S3Storage:
 
 
 def get_storage(request: Request) -> Storage:
-    s: Settings = request.app.state.settings
+    return make_storage(request.app.state.settings)
+
+
+def make_storage(s: Settings) -> Storage:
     if s.storage_backend == "s3":
         return S3Storage(s.s3_endpoint, s.s3_bucket, s.s3_key, s.s3_secret)
     return LocalStorage(s.storage_dir, s.jwt_secret)

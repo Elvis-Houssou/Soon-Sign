@@ -41,7 +41,9 @@ async def trash_or_purge(
 ) -> Response:
     doc = await visible_doc(session, user, document_id, lock=True)
     if permanent:
-        return await _purge(request, await require_admin(user), session, storage, doc)
+        await require_admin(user)
+        await purge(session, storage, doc, {"user_id": str(user.id)}, **_audit(request))
+        return Response(status_code=204)
     if doc.deleted_at is not None:
         raise HTTPException(409, "Ce document est déjà dans la corbeille.")
     if doc.status == "sent":  # signing links stop working in the trash: cancel first, so signers are not left hanging
@@ -53,7 +55,9 @@ async def trash_or_purge(
     return Response(status_code=204)
 
 
-async def _purge(request: Request, user: User, session: AsyncSession, storage: Storage, doc: Document) -> Response:
+async def purge(session: AsyncSession, storage: Storage, doc: Document, data: dict, ip: str | None = None,
+                user_agent: str | None = None) -> None:
+    """Shared by the API and the daily job; commits the session. Refusals are HTTPException 404/409 (French)."""
     if doc.deleted_at is None:
         raise HTTPException(409, "Placez d'abord le document dans la corbeille.")
     # purge_document owns the retention rule (append-only completion data, DB clock) and is the only way to delete
@@ -67,7 +71,7 @@ async def _purge(request: Request, user: User, session: AsyncSession, storage: S
             raise HTTPException(int(code[2:]), pg.message) from None
         raise
     session.add(Event(tenant_id=doc.tenant_id, document_id=doc.id, type="purged",
-                      data={"user_id": str(user.id), "versions": len(keys)}, **_audit(request)))
+                      data={**data, "versions": len(keys)}, ip=ip, user_agent=user_agent))
     await session.flush()
     await session.commit()  # files go only once the rows are gone for good
     for key in keys:
@@ -76,7 +80,6 @@ async def _purge(request: Request, user: User, session: AsyncSession, storage: S
         except Exception:
             # shortcut: a failed delete leaves an orphan blob (unreachable, no row points at it); add a sweeper if needed.
             log.exception("Suppression impossible du fichier %s (document %s purgé)", key, doc.id)
-    return Response(status_code=204)
 
 
 @router.post("/api/documents/{document_id}/restore", status_code=204)

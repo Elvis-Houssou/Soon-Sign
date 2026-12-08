@@ -6,7 +6,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
 from app.config import Settings
-from app.mailer import ConsoleMailer, ResendMailer
+from app.mailer import make_mailer
 from app.routers.auth import router as auth_router
 from app.routers.branding import router as branding_router
 from app.routers.console import router as console_router
@@ -45,8 +45,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     if settings.env == "prod":
         _check_seal(settings)
     app.state.settings = settings
-    app.state.mailer = (ResendMailer(settings.resend_api_key, settings.platform_domain)
-                        if settings.mail_backend == "resend" else ConsoleMailer())
+    app.state.mailer = make_mailer(settings)
 
     @app.exception_handler(RequestValidationError)
     async def invalid(request: Request, exc: RequestValidationError) -> JSONResponse:

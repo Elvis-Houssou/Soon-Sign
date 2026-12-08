@@ -3,13 +3,14 @@ from datetime import UTC, date, datetime, time
 from typing import Annotated, Literal
 from uuid import UUID, uuid4
 
-from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, HTTPException, Request, UploadFile
+from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field
-from sqlalchemy import select
+from sqlalchemy import Select, exists, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app import clock
+from app.frdates import abidjan
 from app.mailer import Mailer, get_mailer, render
 from app.models import Document, DocumentVersion, Event, Folder, Signer, Tenant, User
 from app.refs import next_ref
@@ -309,3 +310,112 @@ async def cancel(
                       **_audit(request)))
     await session.flush()
     return {"id": str(doc.id), "status": doc.status}
+
+
+# --- dashboard: list, stats, detail ---
+
+PAGE_SIZE = 20
+
+
+def visible(q: Select, user: User) -> Select:
+    """A member sees only the documents they created; purged tombstones are never shown."""
+    q = q.where(Document.status != "purged")
+    return q if user.role == "admin" else q.where(Document.created_by == user.id)
+
+
+async def visible_doc(session: AsyncSession, user: User, document_id: UUID, lock: bool = False) -> Document:
+    q = visible(select(Document).where(Document.id == document_id), user)
+    doc = (await session.execute(q.with_for_update() if lock else q)).scalar_one_or_none()
+    if doc is None:
+        raise HTTPException(404, "Document introuvable")
+    return doc
+
+
+def retention_end(doc: Document, years: int) -> datetime | None:
+    if doc.status != "completed" or doc.completed_at is None:
+        return None
+    c = doc.completed_at
+    try:
+        return c.replace(year=c.year + years)
+    except ValueError:  # 29 February, like Postgres' interval arithmetic
+        return c.replace(year=c.year + years, day=28)
+
+
+Status = Literal["draft", "sent", "completed", "refused", "expired", "cancelled", "trash"]
+
+
+@router.get("/api/documents")
+async def list_documents(
+    status: Status | None = None,
+    folder_id: UUID | None = None,
+    q: Annotated[str | None, Query(max_length=200)] = None,
+    page: Annotated[int, Query(ge=1)] = 1,
+    user: User = Depends(current_user),
+    session: AsyncSession = Depends(tenant_db),
+) -> dict:
+    query = visible(select(Document), user)
+    query = query.where(Document.deleted_at.is_not(None) if status == "trash" else Document.deleted_at.is_(None))
+    if status not in (None, "trash"):
+        query = query.where(Document.status == status)
+    if folder_id is not None:
+        query = query.where(Document.folder_id == folder_id)
+    if q and q.strip():
+        q = q.strip()
+        query = query.where(or_(
+            Document.title.icontains(q, autoescape=True), Document.ref.icontains(q, autoescape=True),
+            exists().where(Signer.document_id == Document.id,
+                           or_(Signer.full_name.icontains(q, autoescape=True), Signer.email.icontains(q, autoescape=True)))))
+    total = await session.scalar(select(func.count()).select_from(query.subquery()))
+    # shortcut: correlated subqueries without an index on events/signers(document_id); index when lists get slow.
+    updated = func.coalesce(select(func.max(Event.created_at)).where(Event.document_id == Document.id).scalar_subquery(),
+                            Document.created_at)
+    signers = select(func.count()).where(Signer.document_id == Document.id, Signer.role == "signer")
+    done = signers.where(Signer.status == "signed")
+    rows = await session.execute(query.add_columns(updated, done.scalar_subquery(), signers.scalar_subquery())
+                                 .order_by(updated.desc(), Document.id).offset((page - 1) * PAGE_SIZE).limit(PAGE_SIZE))
+    return {"total": total, "items": [
+        {"id": str(d.id), "ref": d.ref, "title": d.title, "status": d.status, "signers_done": n_done,
+         "signers_total": n_total, "updated_at": at} for d, at, n_done, n_total in rows]}
+
+
+@router.get("/api/documents/stats")  # before /api/documents/{document_id}: "stats" is not a UUID
+async def stats(user: User = Depends(current_user), session: AsyncSession = Depends(tenant_db)) -> dict:
+    base = visible(select(func.count()).select_from(Document), user).where(Document.deleted_at.is_(None))
+    pending = await session.scalar(base.where(Document.status == "sent"))
+    month_start = abidjan(clock.now()).replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+    # sent_at is written with the 'sent' event, from the same clock as completed_at.
+    count, avg_s = (await session.execute(
+        base.add_columns(func.avg(func.extract("epoch", Document.completed_at - Document.sent_at)))
+        .where(Document.status == "completed", Document.completed_at >= month_start))).one()
+    return {"pending": pending, "completed_this_month": count,
+            "avg_sign_minutes": None if avg_s is None else round(float(avg_s) / 60)}
+
+
+@router.get("/api/documents/{document_id}")
+async def document_detail(
+    document_id: UUID,
+    user: User = Depends(current_user),
+    tenant: Tenant = Depends(current_tenant),
+    session: AsyncSession = Depends(tenant_db),
+) -> dict:
+    d = await visible_doc(session, user, document_id)
+    signers = (await session.execute(select(Signer).where(Signer.document_id == d.id).order_by(Signer.position))).scalars()
+    versions = (await session.execute(select(DocumentVersion).where(DocumentVersion.document_id == d.id)
+                                      .order_by(DocumentVersion.seq))).scalars()
+    events = (await session.execute(select(Event).where(Event.document_id == d.id)
+                                    .order_by(Event.created_at, Event.id))).scalars()
+    until = retention_end(d, tenant.retention_years)
+    return {
+        "id": str(d.id), "ref": d.ref, "title": d.title, "status": d.status, "folder_id": d.folder_id,
+        "signature_level": d.signature_level, "placement": d.placement, "sequential": d.sequential,
+        "initials_each_page": d.initials_each_page, "message": d.message, "expires_at": d.expires_at,
+        "created_by": d.created_by, "created_at": d.created_at, "sent_at": d.sent_at, "completed_at": d.completed_at,
+        "deleted_at": d.deleted_at, "retention_until": until and abidjan(until).date(),
+        "signers": [{"id": s.id, "position": s.position, "full_name": s.full_name, "email": s.email, "phone": s.phone,
+                     "role": s.role, "status": s.status, "signed_at": s.signed_at, "refuse_reason": s.refuse_reason,
+                     "pages_viewed": s.pages_viewed} for s in signers],
+        "versions": [{"id": v.id, "seq": v.seq, "kind": v.kind, "label": v.label, "sha256": v.sha256,
+                      "created_at": v.created_at} for v in versions],
+        "events": [{"id": e.id, "type": e.type, "signer_id": e.signer_id, "ip": e.ip and str(e.ip),
+                    "user_agent": e.user_agent, "data": e.data, "created_at": e.created_at} for e in events],
+    }

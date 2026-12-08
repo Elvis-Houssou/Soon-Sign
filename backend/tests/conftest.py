@@ -302,3 +302,31 @@ async def public_client(app):
     yield make
     for c in clients:
         await c.aclose()
+
+
+async def sign_link(public_client, slug: str, sign_url: str) -> None:
+    t = sign_url.rsplit("/", 1)[1]
+    r = await (await public_client(slug)).post(f"/api/sign/{t}/sign", json={
+        "approved": True, "full_name": "Awa Koné", "place": "Abidjan", "typed_name": "Awa Koné"})
+    assert r.status_code == 200, r.text
+
+
+@pytest.fixture
+def completed_doc(draft_doc, public_client):
+    """completed_doc(client, folder=None, title=...) -> id of a document signed through the real flow.
+    With folder="name", creates that folder first; its id is left in completed_doc.folder_id."""
+    async def make(c: httpx.AsyncClient, folder: str | None = None, title: str = "Contrat de prestation 2027",
+                   signer: str = "awa@x.ci", folder_id: str | None = None) -> str:
+        if folder:
+            r = await c.post("/api/folders", json={"name": folder})
+            assert r.status_code == 201, r.text
+            folder_id = make.folder_id = r.json()["id"]
+        d = await draft_doc(c, title)
+        body = send_body([signer], signature_level="simple", folder_id=folder_id)
+        body["signers"][0]["full_name"] = "Awa Koné"
+        r = await c.post(f"/api/documents/{d}/send", json=body)
+        assert r.status_code == 200, r.text
+        await sign_link(public_client, c.tenant.slug, r.json()["signers"][0]["sign_url"])
+        return d
+
+    return make

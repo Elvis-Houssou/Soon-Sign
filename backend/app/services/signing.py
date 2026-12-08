@@ -266,11 +266,17 @@ async def _finalize(session: AsyncSession, document: Document, storage: Storage,
 
 _BAD_FILENAME = re.compile(r'[/\\:*?"<>|\x00-\x1f\x7f]')
 
+
+def safe_name(name: str, fallback: str) -> str:
+    """Usable as a file or folder name: no separators, quotes or control characters."""
+    return _BAD_FILENAME.sub("", name).strip() or fallback
+
+
 async def final_copies(session: AsyncSession, document: Document, storage: Storage) -> list[tuple[str, bytes]]:
     """Attachments of the completion email: sealed PDF and proof certificate."""
     q = select(DocumentVersion).where(DocumentVersion.document_id == document.id,
                                       DocumentVersion.kind.in_(("final", "certificate")))
     keys = {v.kind: v.storage_key for v in (await session.execute(q)).scalars()}
-    title = _BAD_FILENAME.sub("", document.title).strip() or document.ref
+    title = safe_name(document.title, document.ref)
     return [(f"{title} - signé.pdf", await run_in_threadpool(storage.get, keys["final"])),
             ("Certificat de preuve.pdf", await run_in_threadpool(storage.get, keys["certificate"]))]

@@ -108,7 +108,7 @@ async def test_full_advanced_signature(sent_doc, public_client, outbox):
     ev = await last_event(doc, "signed")
     assert ev.data["skipped_reading"] is True and ev.data["pages_viewed"] == [1]
     assert ev.data == {"pages_viewed": [1], "page_count": 4, "skipped_reading": True, "method": "type",
-                       "level": "advanced"}
+                       "level": "advanced", "full_name": "Koffi Yao", "place": "Abidjan"}
     assert await doc_status(doc) == "completed"
 
 
@@ -206,7 +206,7 @@ async def test_get_details_and_opened_once(sent_doc, public_client):
     assert body["document"]["signature_level"] == "simple" and body["document"]["ref"].startswith("SS-")
     await c.get(f"/api/sign/{t}")
     ev = await last_event(doc, "opened")
-    assert str(ev.ip) == "41.66.10.5" and ev.user_agent == "Navigateur-Test"
+    assert str(ev.ip) == "127.0.0.1" and ev.user_agent == "Navigateur-Test"  # forged X-Forwarded-For ignored
     async with _console() as s:
         n = (await s.execute(select(func.count()).where(Event.document_id == uuid.UUID(doc), Event.type == "opened"))).scalar_one()
     assert n == 1 and (await signer_of(t)).status == "opened"
@@ -273,8 +273,11 @@ async def test_viewed_rejects_out_of_range_and_dedups(sent_doc, public_client):
     t, _ = await sent_doc(level="simple"); c = await public_client("lesmetis")
     assert (await c.post(f"/api/sign/{t}/viewed", json={"page": 5})).status_code == 422
     for p in (2, 2, 1):
-        await c.post(f"/api/sign/{t}/viewed", json={"page": p})
+        assert (await c.post(f"/api/sign/{t}/viewed", json={"page": p})).is_success
     assert (await signer_of(t)).pages_viewed == [2, 1]
+    async with _console() as s:
+        pages = (await s.execute(select(Event.data).where(Event.type == "page_viewed").order_by(Event.created_at))).scalars()
+        assert [d["page"] for d in pages] == [2, 1]  # the re-post of page 2 adds no event
 
 
 async def test_png_signature(sent_doc, public_client, versions_of, storage):
@@ -303,3 +306,14 @@ async def test_pdf_returns_latest_version(sent_doc, public_client, versions_of, 
     r = await c.get(f"/api/sign/{t2}/pdf")
     assert r.status_code == 200 and r.headers["content-type"] == "application/pdf"
     assert r.content == storage.get((await versions_of(doc))[-1].storage_key)
+
+
+async def test_otp_daily_cap(sent_doc, public_client, outbox, frozen_time):
+    t, _ = await sent_doc(level="advanced"); c = await public_client("lesmetis")
+    for _ in range(5):
+        assert (await c.post(f"/api/sign/{t}/otp")).status_code == 204
+        frozen_time.tick(seconds=61)
+    r = await c.post(f"/api/sign/{t}/otp")
+    assert r.status_code == 429 and r.json()["detail"] == "Trop de codes demandés aujourd'hui. Réessayez demain."
+    frozen_time.tick(hours=24)
+    assert (await c.post(f"/api/sign/{t}/otp")).status_code == 204

@@ -24,6 +24,7 @@ SIGNABLE = ("notified", "opened")
 MAX_PNG_BYTES = 1024 * 1024
 MAX_PNG_SIZE = (2000, 1000)
 OTP_RESEND_S = 60
+OTP_MAX_PER_DAY = 5  # with 5 tries per code: at most 25 guesses a day on a leaked link
 
 
 class SignIn(BaseModel):
@@ -129,10 +130,14 @@ async def request_otp(session: AsyncSession, signer: Signer, settings: Settings,
     now, ttl = clock.now(), timedelta(minutes=settings.otp_ttl_minutes)
     if signer.otp_expires_at is not None and signer.otp_expires_at - ttl + timedelta(seconds=OTP_RESEND_S) > now:
         raise HTTPException(429, "Patientez une minute avant de demander un nouveau code.")
+    sent_today = (await session.execute(select(func.count()).where(
+        Event.signer_id == signer.id, Event.type == "otp_sent", Event.created_at > now - timedelta(hours=24)))).scalar_one()
+    if sent_today >= OTP_MAX_PER_DAY:
+        raise HTTPException(429, "Trop de codes demandés aujourd'hui. Réessayez demain.")
     code = f"{secrets.randbelow(10**6):06d}"
     signer.otp_hash, signer.otp_expires_at, signer.otp_attempts = otp_hash(settings, code), now + ttl, 0
     session.add(Event(tenant_id=doc.tenant_id, document_id=doc.id, signer_id=signer.id, type="otp_sent", ip=ip,
-                      user_agent=ua))
+                      user_agent=ua, created_at=now))  # clock time, so the 24 h cap follows clock.now()
     await session.flush()
     return code
 
@@ -174,7 +179,8 @@ async def sign(session: AsyncSession, signer: Signer, payload: SignIn, ip: str |
                       user_agent=ua, data={"pages_viewed": viewed, "page_count": base.page_count,
                                            "skipped_reading": len(viewed) < base.page_count,
                                            "method": "draw" if png is not None else "type",
-                                           "level": doc.signature_level}))
+                                           "level": doc.signature_level, "full_name": full_name,
+                                           "place": place}))
     if all(s.status == "signed" for s in signers):
         await finalize(session, doc)
     await session.flush()

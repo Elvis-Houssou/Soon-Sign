@@ -10,3 +10,4 @@ node_modules/
 .next/
 .superpowers/
 .claude/settings.local.json
+.impeccable/hook.cache.json

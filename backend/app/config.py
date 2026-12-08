@@ -3,7 +3,7 @@ from typing import Literal
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-_DB = "postgresql+asyncpg://{}@localhost:5433/soonsign"
+_DB = "postgresql+asyncpg://{}@localhost:5434/soonsign"
 
 
 class Settings(BaseSettings):

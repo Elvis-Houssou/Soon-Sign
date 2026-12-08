@@ -14,6 +14,8 @@ depends_on = None
 TENANT_TABLES = ("users", "folders", "documents", "document_versions", "signers", "events")
 APPEND_ONLY = ("document_versions", "events")  # immuables : pas d'UPDATE/DELETE pour l'app
 
+# Tenant references are composite FKs on (tenant_id, id): FK checks bypass RLS, so a single-column
+# FK would let tenant A point at (and probe for) tenant B's rows. MATCH SIMPLE: NULL refs allowed.
 SCHEMA = """
 CREATE TABLE tenants (
     id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -47,22 +49,25 @@ CREATE TABLE users (
     role text NOT NULL CHECK (role IN ('admin', 'member')),
     invite_token_hash text,
     invite_expires_at timestamptz,
-    UNIQUE (tenant_id, email)
+    UNIQUE (tenant_id, email),
+    UNIQUE (tenant_id, id)
 );
 
 CREATE TABLE folders (
     id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
     created_at timestamptz NOT NULL DEFAULT now(),
     tenant_id uuid NOT NULL REFERENCES tenants(id),
-    parent_id uuid REFERENCES folders(id),
-    name text NOT NULL
+    parent_id uuid,
+    name text NOT NULL,
+    UNIQUE (tenant_id, id),
+    FOREIGN KEY (tenant_id, parent_id) REFERENCES folders(tenant_id, id)
 );
 
 CREATE TABLE documents (
     id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
     created_at timestamptz NOT NULL DEFAULT now(),
     tenant_id uuid NOT NULL REFERENCES tenants(id),
-    folder_id uuid REFERENCES folders(id),
+    folder_id uuid,
     ref text NOT NULL UNIQUE,
     title text NOT NULL,
     status text NOT NULL DEFAULT 'draft'
@@ -73,32 +78,36 @@ CREATE TABLE documents (
     initials_each_page boolean NOT NULL DEFAULT false,
     message text NOT NULL DEFAULT '',
     expires_at timestamptz,
-    created_by uuid NOT NULL REFERENCES users(id),
+    created_by uuid NOT NULL,
     sent_at timestamptz,
     completed_at timestamptz,
     deleted_at timestamptz,
-    last_reminder_at timestamptz
+    last_reminder_at timestamptz,
+    UNIQUE (tenant_id, id),
+    FOREIGN KEY (tenant_id, folder_id) REFERENCES folders(tenant_id, id),
+    FOREIGN KEY (tenant_id, created_by) REFERENCES users(tenant_id, id)
 );
 
 CREATE TABLE document_versions (
     id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
     created_at timestamptz NOT NULL DEFAULT now(),
     tenant_id uuid NOT NULL REFERENCES tenants(id),
-    document_id uuid NOT NULL REFERENCES documents(id),
+    document_id uuid NOT NULL,
     seq int NOT NULL,
     kind text NOT NULL CHECK (kind IN ('original', 'sent', 'signed', 'final', 'certificate')),
     storage_key text NOT NULL,
     sha256 char(64) NOT NULL,
     page_count int NOT NULL,
     label text NOT NULL DEFAULT '',
-    UNIQUE (document_id, seq)
+    UNIQUE (document_id, seq),
+    FOREIGN KEY (tenant_id, document_id) REFERENCES documents(tenant_id, id)
 );
 
 CREATE TABLE signers (
     id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
     created_at timestamptz NOT NULL DEFAULT now(),
     tenant_id uuid NOT NULL REFERENCES tenants(id),
-    document_id uuid NOT NULL REFERENCES documents(id),
+    document_id uuid NOT NULL,
     position int NOT NULL,
     full_name text NOT NULL,
     email text NOT NULL,
@@ -117,19 +126,23 @@ CREATE TABLE signers (
     field_h double precision,
     pages_viewed int[] NOT NULL DEFAULT '{}',
     signed_at timestamptz,
-    refuse_reason text
+    refuse_reason text,
+    UNIQUE (tenant_id, id),
+    FOREIGN KEY (tenant_id, document_id) REFERENCES documents(tenant_id, id)
 );
 
 CREATE TABLE events (
     id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
     created_at timestamptz NOT NULL DEFAULT now(),
     tenant_id uuid NOT NULL REFERENCES tenants(id),
-    document_id uuid NOT NULL REFERENCES documents(id),
-    signer_id uuid REFERENCES signers(id),
+    document_id uuid NOT NULL,
+    signer_id uuid,
     type text NOT NULL,
     ip inet,
     user_agent text,
-    data jsonb NOT NULL DEFAULT '{}'
+    data jsonb NOT NULL DEFAULT '{}',
+    FOREIGN KEY (tenant_id, document_id) REFERENCES documents(tenant_id, id),
+    FOREIGN KEY (tenant_id, signer_id) REFERENCES signers(tenant_id, id)
 );
 
 CREATE TABLE ref_counter (
@@ -169,7 +182,7 @@ def upgrade() -> None:
         )
         privs = "SELECT, INSERT" if t in APPEND_ONLY else "SELECT, INSERT, UPDATE, DELETE"
         op.execute(f"GRANT {privs} ON {t} TO soonsign_app")
-    op.execute("GRANT SELECT, UPDATE ON ref_counter TO soonsign_app")
+    op.execute("GRANT SELECT, INSERT, UPDATE ON ref_counter TO soonsign_app")
     op.execute("GRANT SELECT ON tenants TO soonsign_app")
     # platform_admins: deliberately no grant to soonsign_app.
     op.execute(f"GRANT ALL ON tenants, platform_admins, ref_counter, {', '.join(TENANT_TABLES)} TO soonsign_console")

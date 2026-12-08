@@ -2,7 +2,7 @@ import pytest
 from sqlalchemy import select, text
 from sqlalchemy.exc import DBAPIError
 
-from app.models import Document, Folder
+from app.models import Document, Folder, Signer
 
 
 async def test_rls_hides_other_tenant_documents(make_tenant, make_document, app_session):
@@ -59,3 +59,13 @@ async def test_own_tenant_insert_and_no_setting_leak(make_tenant, app_session):
         assert (await s.execute(select(Folder))).scalars().all() == []
     async with app_session(t.id) as s:
         assert [f.name for f in (await s.execute(select(Folder))).scalars()] == ["Contrats"]
+
+
+async def test_cannot_reference_other_tenant_rows(make_tenant, make_document, app_session):
+    a, b = await make_tenant("lesmetis"), await make_tenant("kone")
+    doc_b = await make_document(b)
+    async with app_session(a.id) as s:
+        s.add(Signer(tenant_id=a.id, document_id=doc_b.id, position=1, full_name="Intrus",
+                     email="intrus@exemple.ci", token_hash="t-intrus"))
+        with pytest.raises(DBAPIError):
+            await s.flush()

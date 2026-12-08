@@ -171,3 +171,12 @@ def test_three_signers_readable_and_inside_zone(fixture_bytes, name):
 def test_stamp_rejects_zone_outside_page(fixture_bytes, zone):
     with pytest.raises(ValueError):
         _stamp(fixture_bytes("portrait_4p.pdf"), zone)
+
+
+def test_initials_slot_shifts_left(fixture_bytes):
+    from tests.pdf_helpers import text_runs
+
+    out = initial_all_pages(initial_all_pages(fixture_bytes("portrait_4p.pdf"), "AB"), "CD", slot=1)
+    runs = {t: x for t, x, *_ in text_runs(out, page=0) if t in ("AB", "CD")}
+    from reportlab.pdfbase.pdfmetrics import stringWidth
+    assert runs["CD"] + stringWidth("CD", "Helvetica", 9) < runs["AB"]

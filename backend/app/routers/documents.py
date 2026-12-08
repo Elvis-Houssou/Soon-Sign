@@ -1,3 +1,4 @@
+import ipaddress
 import re
 from datetime import UTC, date, datetime, time
 from typing import Annotated, Literal
@@ -162,7 +163,13 @@ def _sign_url(request: Request, tenant: Tenant, signer: Signer) -> str:
 
 
 def _audit(request: Request) -> dict:
-    return {"ip": request.client.host if request.client else None, "user_agent": request.headers.get("user-agent")}
+    """ip = first X-Forwarded-For element (the client behind our proxy), else the socket peer."""
+    ip = request.headers.get("x-forwarded-for", "").split(",")[0].strip()
+    try:
+        ipaddress.ip_address(ip)
+    except ValueError:  # absent or garbage: the INET column would reject it
+        ip = request.client.host if request.client else None
+    return {"ip": ip, "user_agent": request.headers.get("user-agent")}
 
 
 def _invite(request: Request, tenant: Tenant, sender: User, doc: Document, signer: Signer) -> Mail:

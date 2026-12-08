@@ -32,3 +32,29 @@ def text_runs(pdf: bytes, page: int = -1) -> list[tuple[str, float, float, float
 
     PdfReader(io.BytesIO(pdf)).pages[page].extract_text(visitor_text=visit)
     return runs
+
+
+def validate_first_signature(pdf: bytes, trust):
+    """pyhanko status (intact, valid, docmdp_ok...) of the first signature, trusting the `trust` certificate."""
+    from asn1crypto import x509
+    from cryptography.hazmat.primitives.serialization import Encoding
+    from pyhanko.pdf_utils.reader import PdfFileReader
+    from pyhanko.sign.validation import validate_pdf_signature
+    from pyhanko_certvalidator import ValidationContext
+
+    root = x509.Certificate.load(trust.public_bytes(Encoding.DER))
+    sig = PdfFileReader(io.BytesIO(pdf)).embedded_signatures[0]
+    return validate_pdf_signature(sig, ValidationContext(trust_roots=[root]))
+
+
+def append_incremental_text(pdf: bytes, text: str) -> bytes:
+    """Appends a text-drawing content stream to page 1 as an incremental update (what a tamperer would do)."""
+    from pyhanko.pdf_utils import generic
+    from pyhanko.pdf_utils.incremental_writer import IncrementalPdfFileWriter
+
+    w = IncrementalPdfFileWriter(io.BytesIO(pdf))
+    stream = generic.StreamObject(stream_data=f"BT /F1 12 Tf 72 72 Td ({text}) Tj ET".encode("latin-1"))
+    w.add_stream_to_page(0, w.add_object(stream))
+    out = io.BytesIO()
+    w.write(out)
+    return out.getvalue()

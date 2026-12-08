@@ -2,6 +2,7 @@ import asyncio
 import hashlib
 import itertools
 import uuid
+from collections import namedtuple
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -19,6 +20,8 @@ from app.config import Settings
 from app.main import create_app
 from app.models import Document, DocumentVersion, Tenant, User
 from app.security import hash_password
+from scripts.make_dev_seal import make_p12
+from tests.test_send import send_body
 
 TEST_DB = "soonsign_test"
 
@@ -27,12 +30,27 @@ def _pg_dsn(url: str, database: str) -> str:
     return make_url(url).set(drivername="postgresql", database=database).render_as_string(hide_password=False)
 
 
+DevSeal = namedtuple("DevSeal", "p12 password cert path")
+
+
 @pytest.fixture(scope="session")
-def settings() -> Settings:
+def dev_seal(tmp_path_factory) -> DevSeal:
+    from cryptography.hazmat.primitives.serialization import pkcs12
+
+    password = "mot-de-passe-test"
+    p12 = make_p12(password)
+    path = tmp_path_factory.mktemp("seal") / "dev-seal.p12"
+    path.write_bytes(p12)
+    return DevSeal(p12, password, pkcs12.load_key_and_certificates(p12, password.encode())[1], path)
+
+
+@pytest.fixture(scope="session")
+def settings(dev_seal) -> Settings:
     base = Settings(_env_file=None)
     urls = ("database_url", "console_database_url", "migrations_database_url")
     return base.model_copy(update={
-        k: make_url(getattr(base, k)).set(database=TEST_DB).render_as_string(hide_password=False) for k in urls
+        **{k: make_url(getattr(base, k)).set(database=TEST_DB).render_as_string(hide_password=False) for k in urls},
+        "seal_p12_path": dev_seal.path, "seal_p12_password": dev_seal.password,
     })
 
 
@@ -221,10 +239,40 @@ def storage(app, tmp_path):
 @pytest.fixture
 def draft_doc(storage, fixture_bytes):
     """draft_doc(client) -> id of a 4-page draft document created through the API."""
-    async def make(c: httpx.AsyncClient, title: str = "Contrat de prestation") -> str:
+    async def make(c: httpx.AsyncClient, title: str = "Contrat de prestation 2027") -> str:
         r = await c.post("/api/documents", data={"title": title},
                          files=[("files", ("c.pdf", fixture_bytes("portrait_4p.pdf"), "application/pdf"))])
         assert r.status_code == 201, r.text
         return r.json()["id"]
 
     return make
+
+
+@pytest.fixture
+def sent_doc(member_login, draft_doc):
+    """sent_doc(level, signers, sequential, **send_overrides) -> (first signer's link token, document id)."""
+    async def make(level="advanced", signers=("koffi@x.ci",), sequential=True, **overrides):
+        c = await member_login("lesmetis")
+        d = await draft_doc(c)
+        r = await c.post(f"/api/documents/{d}/send",
+                         json=send_body(list(signers), sequential=sequential, signature_level=level, **overrides))
+        assert r.status_code == 200, r.text
+        make.sign_urls = [s["sign_url"] for s in r.json()["signers"]]
+        return make.sign_urls[0].rsplit("/", 1)[1], d
+
+    return make
+
+
+@pytest.fixture
+async def public_client(app):
+    """public_client(slug): anonymous client on an existing tenant's host."""
+    clients = []
+
+    async def make(slug: str) -> httpx.AsyncClient:
+        c = httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url=f"https://{slug}.soonsign.ci")
+        clients.append(c)
+        return c
+
+    yield make
+    for c in clients:
+        await c.aclose()

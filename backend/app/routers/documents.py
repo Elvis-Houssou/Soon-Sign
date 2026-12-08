@@ -144,7 +144,7 @@ class SendIn(BaseModel):
 
 
 _EMAIL = re.compile(r"[^@\s]+@[^@\s]+\.[^@\s]+")
-Mail = tuple[str, str, str]  # to, subject, html
+Mail = tuple[str, str, str] | tuple[str, str, str, list[tuple[str, bytes]]]  # to, subject, html[, attachments]
 
 
 async def _locked_doc(session: AsyncSession, document_id: UUID) -> Document:
@@ -178,8 +178,8 @@ async def _commit_then_mail(session: AsyncSession, background: BackgroundTasks, 
     # tenant_db commits only after background tasks have run (FastAPI request-scoped teardown),
     # so commit here: a link must never be emailed for a row that could still roll back.
     await session.commit()
-    for to, subject, html in mails:
-        background.add_task(_send_quietly, mailer, to, subject, html, tenant)
+    for to, subject, html, *attachments in mails:
+        background.add_task(_send_quietly, mailer, to, subject, html, tenant, *attachments)
 
 
 def _check_send(body: SendIn, page_count: int) -> None:

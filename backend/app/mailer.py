@@ -48,6 +48,12 @@ TEMPLATES = {
         "<p>{full_name} a refusé de signer le document « {title} » ({ref}).</p>"
         "<p>Motif : {reason}</p>"
     ),
+    "completed": (
+        "<p>Bonjour {full_name},</p>"
+        "<p>Le document « {title} » ({ref}) a été signé par tous les signataires.</p>"
+        "<p>Vous trouverez en pièces jointes la version finale scellée et son certificat de preuve. "
+        "Conservez-les précieusement.</p>"
+    ),
 }
 
 

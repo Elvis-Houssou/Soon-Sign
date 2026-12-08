@@ -53,9 +53,10 @@ def _link(settings: Settings, tenant: Tenant, path: str, token: str) -> str:
     return f"https://{tenant.slug}.{settings.platform_domain}/{path}/{token}"
 
 
-async def _send_quietly(mailer: Mailer, to: str, subject: str, html: str, tenant: Tenant) -> None:
+async def _send_quietly(mailer: Mailer, to: str, subject: str, html: str, tenant: Tenant,
+                        attachments: list[tuple[str, bytes]] = []) -> None:  # noqa: B006 (never mutated)
     try:
-        await mailer.send(to, subject, html, tenant)
+        await mailer.send(to, subject, html, tenant, attachments)
     except Exception:
         log.exception("Échec d'envoi de l'email à %s", to)
 

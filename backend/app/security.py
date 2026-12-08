@@ -1,4 +1,6 @@
+import base64
 import hashlib
+import hmac
 import secrets
 from datetime import timedelta
 from uuid import UUID
@@ -38,6 +40,12 @@ def issue_session(user: User, settings: Settings) -> str:
 def new_link_token() -> tuple[str, str]:
     token = secrets.token_urlsafe(32)
     return token, hash_token(token)
+
+
+def signer_link_token(signer_id: UUID, settings: Settings) -> str:
+    """Deterministic signing-link token: any later email (next turn, reminder) re-derives the same link."""
+    mac = hmac.new(settings.jwt_secret.encode(), b"signer-link:" + signer_id.bytes, hashlib.sha256).digest()
+    return base64.urlsafe_b64encode(mac).decode().rstrip("=")
 
 
 def hash_token(token: str) -> str:

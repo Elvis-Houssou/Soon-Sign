@@ -5,7 +5,7 @@ import pytest
 from sqlalchemy import select
 
 from app.models import Document, Event, Signer
-from app.security import hash_token
+from app.security import hash_token, signer_link_token
 
 
 def send_body(emails, sequential=True, placement="auto", **overrides):
@@ -55,8 +55,9 @@ async def test_manual_placement_requires_field(member_login, draft_doc):
 
 
 async def test_send_persists_signers_version_and_event(member_login, draft_doc, outbox, versions_of,
-                                                       console_session, storage):
+                                                       console_session, storage, settings):
     c = await member_login("lesmetis"); d = await draft_doc(c, "Bail commercial")
+    c.app_settings = settings
     body = send_body(["koffi@x.ci", "awa@x.ci"], sequential=True, placement="manual", signature_level="simple")
     body["signers"][0]["field"] = {"page": 4, "x": 0.55, "y": 0.80, "w": 0.36, "h": 0.13}
     body["signers"][1]["field"] = {"page": 4, "x": 0.05, "y": 0.80, "w": 0.36, "h": 0.13}
@@ -67,6 +68,10 @@ async def test_send_persists_signers_version_and_event(member_login, draft_doc, 
         ("Signataire 1", "notified"), ("Signataire 2", "pending")]
     s1, s2 = await signers_of(console_session, d)
     assert (s1.position, s1.status, s2.position, s2.status) == (1, "notified", 2, "pending")
+    # Deterministic links: signer 2 already has the URL Task 9/10 will email when their turn comes.
+    for api, row in zip(r.json()["signers"], (s1, s2)):
+        token = signer_link_token(row.id, c.app_settings)
+        assert api["sign_url"] == f"https://lesmetis.soonsign.ci/s/{token}" and row.token_hash == hash_token(token)
     assert (s1.field_page, s1.field_x, s1.field_w) == (4, 0.55, 0.36)
     # The plain token is only in the response and the email; the database keeps its hash.
     [mail] = outbox
@@ -169,19 +174,29 @@ async def test_send_other_tenant_document_is_404(member_login, draft_doc, outbox
     assert outbox == []
 
 
-async def test_remind_rotates_token_of_waiting_signers(member_login, draft_doc, outbox, console_session):
+async def test_remind_resends_same_link_to_waiting_signers(member_login, draft_doc, outbox, console_session):
     c = await member_login("lesmetis"); d = await draft_doc(c)
     r = await c.post(f"/api/documents/{d}/send", json=send_body(["a@x.ci", "b@x.ci"], sequential=True))
-    old_token = outbox[0].link_token
+    s1_before, _ = await signers_of(console_session, d)
     r = await c.post(f"/api/documents/{d}/remind")
     assert r.status_code == 200 and r.json() == {"reminded": 1}
     assert [m.to for m in outbox] == ["a@x.ci", "a@x.ci"]
-    new_token = outbox[1].link_token
+    assert outbox[1].link_token == outbox[0].link_token  # the first link keeps working
     s1, _ = await signers_of(console_session, d)
-    assert new_token != old_token and s1.token_hash == hash_token(new_token)
+    assert s1.token_hash == s1_before.token_hash == hash_token(outbox[1].link_token)
     assert await events_of(console_session, d) == ["created", "sent", "reminded"]
     async with console_session() as s:
         assert (await s.get(Document, uuid.UUID(d))).last_reminder_at is not None
+        ev = (await s.execute(select(Event).where(Event.document_id == uuid.UUID(d), Event.type == "reminded"))
+              ).scalar_one()
+    assert ev.signer_id == s1.id and ev.user_agent is not None
+
+
+def test_signer_link_token_is_deterministic(settings):
+    sid = uuid.uuid4()
+    token = signer_link_token(sid, settings)
+    assert token == signer_link_token(sid, settings) != signer_link_token(uuid.uuid4(), settings)
+    assert "=" not in token and len(token) == 43
 
 
 async def test_remind_requires_sent_document(member_login, draft_doc, outbox):
@@ -204,3 +219,7 @@ async def test_cancel(member_login, draft_doc, outbox, console_session):
     assert (await c.post(f"/api/documents/{d}/cancel")).status_code == 409
     assert len(outbox) == 1
     assert await events_of(console_session, d) == ["created", "sent", "cancelled"]
+    async with console_session() as s:
+        ev = (await s.execute(select(Event).where(Event.document_id == uuid.UUID(d), Event.type == "cancelled"))
+              ).scalar_one()
+    assert ev.user_agent is not None

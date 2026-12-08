@@ -1,15 +1,118 @@
+import asyncio
+import hashlib
+import itertools
+import uuid
+from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 
+import asyncpg
 import httpx
 import pytest
+from alembic import command
+from alembic.config import Config
+from sqlalchemy.engine import make_url
 
-from app import clock
+from app import clock, db
+from app.config import Settings
 from app.main import create_app
+from app.models import Document, DocumentVersion, Tenant, User
+
+TEST_DB = "soonsign_test"
+
+
+def _pg_dsn(url: str, database: str) -> str:
+    return make_url(url).set(drivername="postgresql", database=database).render_as_string(hide_password=False)
+
+
+@pytest.fixture(scope="session")
+def settings() -> Settings:
+    base = Settings(_env_file=None)
+    urls = ("database_url", "console_database_url", "migrations_database_url")
+    return base.model_copy(update={
+        k: make_url(getattr(base, k)).set(database=TEST_DB).render_as_string(hide_password=False) for k in urls
+    })
+
+
+@pytest.fixture(scope="session")
+def migrated(settings):
+    async def create_db():
+        conn = await asyncpg.connect(_pg_dsn(settings.migrations_database_url, "postgres"))
+        try:
+            if not await conn.fetchval("SELECT 1 FROM pg_database WHERE datname = $1", TEST_DB):
+                await conn.execute(f'CREATE DATABASE "{TEST_DB}"')
+        finally:
+            await conn.close()
+
+    asyncio.run(create_db())
+    cfg = Config(Path(__file__).parents[1] / "alembic.ini")
+    cfg.attributes["url"] = settings.migrations_database_url
+    command.upgrade(cfg, "head")
 
 
 @pytest.fixture
-def app():
-    return create_app()
+async def database(settings, migrated):
+    conn = await asyncpg.connect(_pg_dsn(settings.migrations_database_url, TEST_DB))
+    try:
+        await conn.execute("TRUNCATE tenants, platform_admins, ref_counter CASCADE")
+    finally:
+        await conn.close()
+    db.configure(settings)
+    yield
+    await db.dispose()
+
+
+@pytest.fixture
+def app_session(database):
+    """app_session(tenant_id | None): session on the RLS-bound app role, as the API uses it."""
+    return asynccontextmanager(db.get_session)
+
+
+@pytest.fixture
+def console_session(database):
+    return asynccontextmanager(db.console_session)
+
+
+@pytest.fixture
+def make_tenant(console_session):
+    async def make(slug: str, **overrides) -> Tenant:
+        tenant = Tenant(**{
+            "slug": slug, "name": slug.capitalize(), "app_name": "Soon Sign", "color": "#6E3FA3",
+            "mono": slug[:2].upper(), "plan": "business", "status": "active", **overrides,
+        })
+        async with console_session() as s:
+            s.add(tenant)
+        return tenant
+
+    return make
+
+
+_refs = itertools.count(1)
+
+
+@pytest.fixture
+def make_document(console_session):
+    async def make(tenant: Tenant, title: str = "Contrat", with_version: bool = False) -> Document:
+        async with console_session() as s:
+            creator = User(tenant_id=tenant.id, email=f"auteur-{uuid.uuid4().hex[:8]}@exemple.ci",
+                           full_name="Auteur Test", role="admin")
+            s.add(creator)
+            await s.flush()
+            doc = Document(tenant_id=tenant.id, ref=f"SS-2026-{next(_refs):05d}", title=title, created_by=creator.id)
+            s.add(doc)
+            await s.flush()
+            if with_version:
+                s.add(DocumentVersion(tenant_id=tenant.id, document_id=doc.id, seq=1, kind="original",
+                                      storage_key=f"test/{doc.id}.pdf", sha256=hashlib.sha256(b"").hexdigest(),
+                                      page_count=1, label="Original"))
+        return doc
+
+    return make
+
+
+@pytest.fixture
+def app(settings):
+    return create_app(settings)
 
 
 @pytest.fixture

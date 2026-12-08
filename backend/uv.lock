@@ -1856,6 +1856,7 @@ dependencies = [
     { name = "python-multipart" },
     { name = "reportlab" },
     { name = "sqlalchemy", extra = ["asyncio"] },
+    { name = "tzdata" },
     { name = "uvicorn" },
 ]
 
@@ -1881,6 +1882,7 @@ requires-dist = [
     { name = "python-multipart" },
     { name = "reportlab" },
     { name = "sqlalchemy", extras = ["asyncio"] },
+    { name = "tzdata", specifier = ">=2026.6" },
     { name = "uvicorn" },
 ]
 

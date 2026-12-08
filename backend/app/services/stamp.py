@@ -38,8 +38,25 @@ def auto_zone(index: int, count: int) -> Zone:
     return Zone(page=-1, x=margin + index * (w + gap), y=1 - 0.08 - h, w=w, h=h)
 
 
-def _fit(text: str, font: str, size: float, width: float) -> float:
-    return min(size, width / max(pdfmetrics.stringWidth(text, font, 1), 1e-6))
+MIN_PT = 6  # smallest readable size on paper
+
+
+def _width(text: str, font: str, size: float) -> float:
+    return pdfmetrics.stringWidth(text, font, size)
+
+
+def _size(ref: str, font: str, size: float, width: float) -> float:
+    """Largest size <= size that fits `ref` into width, never below MIN_PT."""
+    return max(MIN_PT, min(size, width / max(_width(ref, font, 1), 1e-6)))
+
+
+def _clip(text: str, font: str, size: float, width: float) -> str:
+    """Truncates with '…' instead of shrinking below the floor."""
+    if _width(text, font, size) <= width:
+        return text
+    while text and _width(text + "…", font, size) > width:
+        text = text[:-1]
+    return text.rstrip() + "…"
 
 
 def _draw_on(page: PageObject, draw: Callable[[canvas.Canvas, float, float], None]) -> None:
@@ -70,9 +87,10 @@ def stamp(pdf: bytes, zone: Zone, *, signature_png: bytes | None, typed_name: st
         raise ValueError("signature_png ou typed_name, exactement l'un des deux")
     if signature_png is not None and not signature_png.startswith(b"\x89PNG\r\n\x1a\n"):
         raise ValueError("la signature doit être une image PNG")
+    if not (0 <= zone.x and 0 <= zone.y and zone.w > 0 and zone.h > 0
+            and zone.x + zone.w <= 1 + 1e-9 and zone.y + zone.h <= 1 + 1e-9):
+        raise ValueError("zone hors de la page")
     local = abidjan(signed_at)
-    lines = ("Lu et approuvé", f"{place}, le {fr_date(signed_at)}")
-    proof = (f"{full_name}, signé électroniquement le {local:%d/%m/%Y} à {local:%H:%M}", f"Réf. {ref}")
     sig_img = ImageReader(io.BytesIO(signature_png)) if signature_png is not None else None
 
     writer = PdfWriter(clone_from=PdfReader(io.BytesIO(pdf)))
@@ -83,40 +101,54 @@ def stamp(pdf: bytes, zone: Zone, *, signature_png: bytes | None, typed_name: st
     def draw(c: canvas.Canvas, pw: float, ph: float) -> None:
         zx, zw, zh = zone.x * pw, zone.w * pw, zone.h * ph
         zb = ph - (zone.y + zone.h) * ph
-        # bottom 30%: proof lines
-        fs = min(_fit(t, "Helvetica", min(7, zh * 0.11), zw) for t in proof)
+        # proof block at the bottom: sizes depend only on the zone, long names are truncated
+        fs = 7 if zw >= 300 else MIN_PT
+        # name on its own line so the line count (hence every size above) never depends on the name
+        at = f"le {local:%d/%m/%Y} à {local:%H:%M}"
+        when = f"signé électroniquement {at}"
+        proof = [_clip(full_name, "Helvetica", fs, zw - _width(",", "Helvetica", fs)) + ","]
+        proof += [when] if _width(when, "Helvetica", fs) <= zw else ["signé électroniquement", at]
+        proof.append(_clip(f"Réf. {ref}", "Helvetica", fs, zw))
         c.setFillColor(INK_COLOR)
         c.setFont("Helvetica", fs)
-        c.drawString(zx, zb + fs * 1.5, proof[0])
-        c.drawString(zx, zb + fs * 0.3, proof[1])
-        top_b, top_h, half = zb + zh * 0.3, zh * 0.7, zw / 2
-        # top-left: "Lu et approuvé" stamp, tilted -4 degrees
-        sw, sh = half * 0.92, top_h * 0.85
+        lead = fs * 1.2
+        for i, line in enumerate(reversed(proof)):
+            c.drawString(zx, zb + fs * 0.3 + i * lead, line)
+        top_b = zb + len(proof) * lead + fs * 0.3
+        top_h = zb + zh - top_b
+        # wide zone: frame left, signature right; narrow zone: frame stacked above the signature
+        if zw >= 200:
+            frame = (zx, top_b, zw / 2, top_h)
+            sig = (zx + zw / 2, top_b, zw / 2, top_h)
+        else:
+            frame = (zx, top_b + top_h * 0.55, zw, top_h * 0.45)
+            sig = (zx, top_b, zw, top_h * 0.55)
+        fx, fy, fw, fh = frame
+        sw, sh = fw * 0.92, fh * 0.85
+        f1 = _size("Lu et approuvé", "Helvetica-Bold", sh * 0.3, sw * 0.9)
+        f2 = _size("Abidjan, le 30 septembre 2026", "Helvetica", sh * 0.2, sw * 0.9)
         c.saveState()
-        c.translate(zx + half / 2, top_b + top_h / 2)
+        c.translate(fx + fw / 2, fy + fh / 2)
         c.rotate(-4)
         c.setStrokeColor(STAMP_COLOR)
         c.setFillColor(STAMP_COLOR)
         c.setLineWidth(max(0.6, sh * 0.03))
         c.roundRect(-sw / 2, -sh / 2, sw, sh, sh * 0.12)
-        f1 = _fit(lines[0], "Helvetica-Bold", sh * 0.3, sw * 0.9)
-        f2 = _fit(lines[1], "Helvetica", sh * 0.2, sw * 0.9)
         c.setFont("Helvetica-Bold", f1)
-        c.drawCentredString(0, sh * 0.05, lines[0])
+        c.drawCentredString(0, sh * 0.05, "Lu et approuvé")
         c.setFont("Helvetica", f2)
-        c.drawCentredString(0, -sh * 0.05 - f2, lines[1])
+        c.drawCentredString(0, -sh * 0.05 - f2, _clip(f"{place}, le {fr_date(signed_at)}", "Helvetica", f2, sw * 0.9))
         c.restoreState()
-        # top-right: the signature itself
-        sx, sw2, sh2 = zx + half, half, top_h
+        sx, sy, sw2, sh2 = sig
         if sig_img is not None:
             iw, ih = sig_img.getSize()
             k = min(sw2 / iw, sh2 / ih)
-            c.drawImage(sig_img, sx + (sw2 - iw * k) / 2, top_b + (sh2 - ih * k) / 2, iw * k, ih * k, mask="auto")
+            c.drawImage(sig_img, sx + (sw2 - iw * k) / 2, sy + (sh2 - ih * k) / 2, iw * k, ih * k, mask="auto")
         else:
             c.setFillColor(INK_COLOR)
-            f = _fit(typed_name, HAND_FONT, sh2 * 0.6, sw2 * 0.95)
+            f = _size(typed_name, HAND_FONT, sh2 * 0.6, sw2 * 0.95)
             c.setFont(HAND_FONT, f)
-            c.drawCentredString(sx + sw2 / 2, top_b + (sh2 - f) / 2 + f * 0.25, typed_name)
+            c.drawCentredString(sx + sw2 / 2, sy + (sh2 - f) / 2 + f * 0.25, _clip(typed_name, HAND_FONT, f, sw2 * 0.95))
 
     _draw_on(writer.pages[zone.page - 1 if zone.page != -1 else n - 1], draw)
     return _write(writer)

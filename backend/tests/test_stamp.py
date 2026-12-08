@@ -56,7 +56,7 @@ def test_stamp_keeps_pages_and_writes_mention(fixture_bytes):
     assert len(r.pages) == 4
     txt = r.pages[3].extract_text()
     assert "Lu et approuvé" in txt and "Abidjan, le 8 décembre 2026" in txt and "Réf. SS-2026-04813" in txt
-    assert "Koffi Yao, signé électroniquement le 08/12/2026 à 14:32" in txt
+    assert "Koffi Yao,\n" in txt and "signé électroniquement le 08/12/2026 à 14:32" in txt
     assert "Lu et approuvé" not in r.pages[0].extract_text()
     assert r.pages[0].extract_text() == PdfReader(io.BytesIO(src)).pages[0].extract_text()
 
@@ -138,3 +138,36 @@ def test_typed_name_uses_handwriting_font(fixture_bytes):
     page = PdfReader(io.BytesIO(_stamp(fixture_bytes("portrait_4p.pdf")))).pages[-1]
     fonts = [str(f.get_object()["/BaseFont"]) for f in page["/Resources"]["/Font"].values()]
     assert any(HAND_FONT in f for f in fonts)
+
+
+@pytest.mark.parametrize("name", ["portrait_4p.pdf", "landscape_1p.pdf"])
+def test_three_signers_readable_and_inside_zone(fixture_bytes, name):
+    from reportlab.pdfbase.pdfmetrics import stringWidth
+
+    from tests.pdf_helpers import text_runs
+
+    src = fixture_bytes(name)
+    pw, ph = (float(v) for v in PdfReader(io.BytesIO(src)).pages[-1].mediabox.upper_right)
+    names = ["Aminata Kouassi-N'Guessan Bamba", "Koffi Yao", "Jean-Baptiste Ouattara-Diomandé"]
+    sizes = []
+    for i, full in enumerate(names):
+        z = auto_zone(i, 3)
+        out = _stamp(src, z, typed_name=full, full_name=full, place="Grand-Bassam")
+        runs = [r for r in text_runs(out) if not r[0].startswith("Page")]
+        assert {"Lu et approuvé", "Réf. SS-2026-00001"} <= {r[0].strip() for r in runs}
+        left, right, bottom, top = z.x * pw, (z.x + z.w) * pw, (1 - z.y - z.h) * ph, (1 - z.y) * ph
+        for text, x, y, size, font in runs:
+            assert size >= 6 - 1e-6, (text, size)
+            assert left - 1 <= x and bottom - 1 <= y <= top + 1, text
+            if "Helvetica" in font:  # tilted stamp lines may lean ~1pt past their start
+                assert x + stringWidth(text, font.lstrip("/"), size) <= right + 1, text
+        sizes.append({r[0].strip()[:4]: round(r[3], 2) for r in runs if "Helvetica" in r[4]})
+    assert sizes[0]["Réf."] == sizes[1]["Réf."] == sizes[2]["Réf."]
+    assert sizes[0]["Lu e"] == sizes[1]["Lu e"] == sizes[2]["Lu e"]
+
+
+@pytest.mark.parametrize("zone", [Zone(-1, -0.1, 0.5, 0.3, 0.1), Zone(-1, 0.8, 0.5, 0.3, 0.1),
+                                  Zone(-1, 0.1, 0.95, 0.3, 0.1), Zone(-1, 0.1, 0.5, 0, 0.1)])
+def test_stamp_rejects_zone_outside_page(fixture_bytes, zone):
+    with pytest.raises(ValueError):
+        _stamp(fixture_bytes("portrait_4p.pdf"), zone)

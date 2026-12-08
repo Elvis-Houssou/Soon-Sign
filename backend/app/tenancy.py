@@ -37,8 +37,14 @@ async def tenant_db(tenant: Tenant = Depends(current_tenant)) -> AsyncIterator[A
         yield s
 
 
+def logo_url(tenant: Tenant) -> str | None:
+    """Key is branding/logo-{uuid8}.ext: the uuid8 busts the cache when the logo changes."""
+    if not tenant.logo_key:
+        return None
+    return f"/api/branding/logo?v={tenant.logo_key.rsplit('logo-', 1)[1].split('.')[0]}"
+
+
 @router.get("/api/tenant")
 async def branding(tenant: Tenant = Depends(current_tenant)) -> dict:
-    # logo_url stays None until branding/logos (Task 12).
     return {"name": tenant.name, "app_name": tenant.app_name, "color": tenant.color,
-            "mono": tenant.mono, "logo_url": None, "slug": tenant.slug}
+            "mono": tenant.mono, "logo_url": logo_url(tenant), "slug": tenant.slug}

@@ -13,7 +13,7 @@ from app.security import hash_token
 from app.services import signing
 from app.services.certificate import mask_email
 from app.storage import Storage, get_storage
-from app.tenancy import current_tenant, tenant_db
+from app.tenancy import current_tenant, logo_url, tenant_db
 
 # Public routes: the signer is identified by the link token alone, inside the tenant of the Host.
 router = APIRouter(prefix="/api/sign/{token}")
@@ -58,8 +58,8 @@ async def details(request: Request, target: tuple[Signer, Document] = Depends(_t
                      "expires_at": doc.expires_at, "signature_level": doc.signature_level},
         "signer": {"full_name": signer.full_name, "email_masked": mask_email(signer.email)},
         "sender": {"full_name": sender.full_name},
-        # logo_url stays None until branding/logos (Task 12), as in /api/tenant.
-        "tenant": {"app_name": tenant.app_name, "color": tenant.color, "mono": tenant.mono, "logo_url": None},
+        "tenant": {"app_name": tenant.app_name, "color": tenant.color, "mono": tenant.mono,
+                   "logo_url": logo_url(tenant)},
     }
 
 

@@ -2,6 +2,8 @@ import base64
 import hashlib
 import hmac
 import json
+import os
+import tempfile
 from datetime import timedelta
 from pathlib import Path, PurePosixPath
 from typing import Protocol
@@ -51,8 +53,13 @@ class LocalStorage:
     def put(self, key: str, data: bytes, content_type: str) -> str:
         path = self._path(key)
         path.parent.mkdir(parents=True, exist_ok=True)
-        with open(path, "xb") as f:  # exclusive create: raises FileExistsError, no check-then-write race
-            f.write(data)
+        fd, tmp = tempfile.mkstemp(dir=path.parent)
+        try:
+            with os.fdopen(fd, "wb") as f:
+                f.write(data)
+            os.link(tmp, path)  # atomic, raises FileExistsError; a failed write never leaves a partial key
+        finally:
+            os.unlink(tmp)
         return hashlib.sha256(data).hexdigest()
 
     def get(self, key: str) -> bytes:
@@ -102,7 +109,7 @@ class S3Storage:
         return self.client.generate_presigned_url(
             "get_object", ExpiresIn=ttl_s,
             Params={"Bucket": self.bucket, "Key": check_key(key),
-                    "ResponseContentDisposition": f"attachment; filename*=UTF-8''{quote(filename)}"})
+                    "ResponseContentDisposition": f"attachment; filename*=UTF-8''{quote(filename, safe='')}"})
 
 
 def get_storage(request: Request) -> Storage:
@@ -119,12 +126,12 @@ router = APIRouter()
 async def download(signed: str, request: Request, storage: Storage = Depends(get_storage)) -> Response:
     invalid = HTTPException(403, "Lien de téléchargement invalide")
     payload, _, sig = signed.partition(".")
-    if not isinstance(storage, LocalStorage) or not hmac.compare_digest(sig, _sign(storage.secret, payload)):
+    if not isinstance(storage, LocalStorage) or not hmac.compare_digest(sig.encode(), _sign(storage.secret, payload).encode()):
         raise invalid
     try:
         claims = json.loads(_unb64(payload))
         key, filename, exp = claims["k"], claims["f"], claims["e"]
-    except (ValueError, KeyError, TypeError):
+    except (ValueError, KeyError, TypeError, AttributeError):
         raise invalid
     if exp <= clock.now().timestamp():
         raise HTTPException(410, "Lien de téléchargement expiré")
@@ -133,4 +140,4 @@ async def download(signed: str, request: Request, storage: Storage = Depends(get
     except (FileNotFoundError, ValueError):
         raise HTTPException(404, "Fichier introuvable")
     return Response(data, media_type="application/pdf",
-                    headers={"Content-Disposition": f"attachment; filename*=UTF-8''{quote(filename)}"})
+                    headers={"Content-Disposition": f"attachment; filename*=UTF-8''{quote(filename, safe='')}"})

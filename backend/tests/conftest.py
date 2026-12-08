@@ -207,3 +207,24 @@ def versions_of(console_session):
             return list((await s.execute(q.order_by(DocumentVersion.seq))).scalars())
 
     return read
+
+
+@pytest.fixture
+def storage(app, tmp_path):
+    from app.storage import LocalStorage, get_storage
+
+    s = LocalStorage(tmp_path, "secret")
+    app.dependency_overrides[get_storage] = lambda: s
+    return s
+
+
+@pytest.fixture
+def draft_doc(storage, fixture_bytes):
+    """draft_doc(client) -> id of a 4-page draft document created through the API."""
+    async def make(c: httpx.AsyncClient, title: str = "Contrat de prestation") -> str:
+        r = await c.post("/api/documents", data={"title": title},
+                         files=[("files", ("c.pdf", fixture_bytes("portrait_4p.pdf"), "application/pdf"))])
+        assert r.status_code == 201, r.text
+        return r.json()["id"]
+
+    return make

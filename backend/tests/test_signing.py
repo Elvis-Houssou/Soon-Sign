@@ -14,7 +14,6 @@ from app import db
 from app.models import Document, DocumentVersion, Event, Signer
 from app.services import signing
 from app.security import hash_token
-from tests.test_send import send_body
 
 
 def _console():
@@ -41,36 +40,6 @@ async def doc_status(doc) -> str:
 async def signer_of(token) -> Signer:
     async with _console() as s:
         return (await s.execute(select(Signer).where(Signer.token_hash == hash_token(token)))).scalar_one()
-
-
-@pytest.fixture
-def sent_doc(member_login, draft_doc):
-    """sent_doc(level, signers, sequential, **send_overrides) -> (first signer's link token, document id)."""
-    async def make(level="advanced", signers=("koffi@x.ci",), sequential=True, **overrides):
-        c = await member_login("lesmetis")
-        d = await draft_doc(c)
-        r = await c.post(f"/api/documents/{d}/send",
-                         json=send_body(list(signers), sequential=sequential, signature_level=level, **overrides))
-        assert r.status_code == 200, r.text
-        make.sign_urls = [s["sign_url"] for s in r.json()["signers"]]
-        return make.sign_urls[0].rsplit("/", 1)[1], d
-
-    return make
-
-
-@pytest.fixture
-async def public_client(app):
-    """public_client(slug): anonymous client on an existing tenant's host."""
-    clients = []
-
-    async def make(slug: str) -> httpx.AsyncClient:
-        c = httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url=f"https://{slug}.soonsign.ci")
-        clients.append(c)
-        return c
-
-    yield make
-    for c in clients:
-        await c.aclose()
 
 
 @pytest.fixture
@@ -174,7 +143,7 @@ async def test_sequential_notifies_next(sent_doc, public_client, outbox):
     await (await public_client("lesmetis")).post(f"/api/sign/{t1}/sign", json={"approved": True, "full_name": "A", "place": "Abidjan", "typed_name": "A"})
     assert outbox[-1].to == "b@x.ci"
     assert outbox[-1].link_token == sent_doc.sign_urls[1].rsplit("/", 1)[1]
-    assert outbox[-2].to == "member@lesmetis.ci" and outbox[-2].subject == "A a signé « Contrat de prestation »"
+    assert outbox[-2].to == "member@lesmetis.ci" and outbox[-2].subject == "A a signé « Contrat de prestation 2027 »"
     b = await signer_of(outbox[-1].link_token)
     assert b.status == "notified" and await doc_status(doc) == "sent"
 

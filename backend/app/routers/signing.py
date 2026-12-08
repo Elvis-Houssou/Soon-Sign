@@ -11,6 +11,7 @@ from app.models import Document, Event, Signer, Tenant, User
 from app.routers.documents import Mail, _audit, _commit_then_mail, _invite
 from app.security import hash_token
 from app.services import signing
+from app.services.certificate import mask_email
 from app.storage import Storage, get_storage
 from app.tenancy import current_tenant, tenant_db
 
@@ -39,11 +40,6 @@ async def _target(token: str, session: AsyncSession = Depends(tenant_db)) -> tup
     return signer, doc
 
 
-def _mask(email: str) -> str:
-    local, _, domain = email.partition("@")
-    return f"{local[:1]}***@{domain}"
-
-
 @router.get("")
 async def details(request: Request, target: tuple[Signer, Document] = Depends(_target),
                   tenant: Tenant = Depends(current_tenant), session: AsyncSession = Depends(tenant_db)) -> dict:
@@ -60,7 +56,7 @@ async def details(request: Request, target: tuple[Signer, Document] = Depends(_t
     return {
         "document": {"title": doc.title, "ref": doc.ref, "page_count": version.page_count,
                      "expires_at": doc.expires_at, "signature_level": doc.signature_level},
-        "signer": {"full_name": signer.full_name, "email_masked": _mask(signer.email)},
+        "signer": {"full_name": signer.full_name, "email_masked": mask_email(signer.email)},
         "sender": {"full_name": sender.full_name},
         # logo_url stays None until branding/logos (Task 12), as in /api/tenant.
         "tenant": {"app_name": tenant.app_name, "color": tenant.color, "mono": tenant.mono, "logo_url": None},
@@ -127,6 +123,15 @@ async def sign(body: signing.SignIn, request: Request, background: BackgroundTas
     nxt = await signing.notify_next(session, doc)
     if nxt is not None:
         mails.append(_invite(request, tenant, sender, doc, nxt))
+    if doc.status == "completed":
+        files = await signing.final_copies(session, doc, storage)
+        everyone = (await session.execute(select(Signer).where(Signer.document_id == doc.id)
+                                          .order_by(Signer.position))).scalars()
+        recipients = {s.email.lower(): s.full_name for s in everyone}  # signers and cc
+        recipients.setdefault(sender.email.lower(), sender.full_name)
+        mails += [(email, f"« {doc.title} » est signé par tous",
+                   render("completed", tenant=tenant, full_name=full_name, title=doc.title, ref=doc.ref), files)
+                  for email, full_name in recipients.items()]
     await session.flush()
     await _commit_then_mail(session, background, mailer, tenant, mails)
     return {"status": signer.status, "document_status": doc.status}

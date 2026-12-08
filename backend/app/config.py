@@ -23,7 +23,7 @@ class Settings(BaseSettings):
     s3_secret: str = ""
     mail_backend: Literal["console", "resend"] = "console"
     resend_api_key: str = ""
-    seal_p12_path: Path = Path("var/seal.p12")
+    seal_p12_path: Path = Path("var/dev-seal.p12")  # dev: python scripts/make_dev_seal.py
     seal_p12_password: str = "dev-seal-password"
     max_upload_mb: int = 25
     default_retention_years: int = 10

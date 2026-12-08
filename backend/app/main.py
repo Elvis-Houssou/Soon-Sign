@@ -19,6 +19,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     weak = {Settings.model_fields["jwt_secret"].default, "CHANGE_ME"}
     if settings.env == "prod" and (settings.jwt_secret in weak or len(settings.jwt_secret.encode()) < 32):
         raise RuntimeError("SS_JWT_SECRET doit être un secret d'au moins 32 octets en production")
+    if settings.env == "prod" and not settings.seal_p12_path.is_file():
+        raise RuntimeError(f"SS_SEAL_P12_PATH : certificat de scellement introuvable ({settings.seal_p12_path})")
     app.state.settings = settings
     app.state.mailer = (ResendMailer(settings.resend_api_key, settings.platform_domain)
                         if settings.mail_backend == "resend" else ConsoleMailer())

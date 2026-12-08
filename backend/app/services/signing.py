@@ -3,6 +3,8 @@ import binascii
 import hashlib
 import hmac
 import io
+import logging
+import re
 import secrets
 from datetime import timedelta
 from uuid import UUID
@@ -10,15 +12,20 @@ from uuid import UUID
 from fastapi import HTTPException
 from fastapi.concurrency import run_in_threadpool
 from PIL import Image
+from pypdf import PdfReader
 from pydantic import BaseModel
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app import clock
 from app.config import Settings
-from app.models import Document, DocumentVersion, Event, Signer
+from app.models import Document, DocumentVersion, Event, Signer, Tenant
+from app.services.certificate import certificate_pdf
+from app.services.seal import seal
 from app.services.stamp import Zone, auto_zone, initial_all_pages, stamp
 from app.storage import Storage, version_key
+
+log = logging.getLogger(__name__)
 
 SIGNABLE = ("notified", "opened")
 MAX_PNG_BYTES = 1024 * 1024
@@ -148,6 +155,8 @@ async def sign(session: AsyncSession, signer: Signer, payload: SignIn, ip: str |
     doc = await _locked(session, signer)
     if doc.signature_level == "advanced":
         await _check_otp(session, signer, payload.otp, settings)
+        session.add(Event(tenant_id=doc.tenant_id, document_id=doc.id, signer_id=signer.id, type="otp_verified",
+                          ip=ip, user_agent=ua, created_at=func.clock_timestamp()))
 
     signers = list((await session.execute(select(Signer).where(
         Signer.document_id == doc.id, Signer.role == "signer").order_by(Signer.position))).scalars())
@@ -175,14 +184,15 @@ async def sign(session: AsyncSession, signer: Signer, payload: SignIn, ip: str |
                                 sha256=sha, page_count=base.page_count, label=f"Signée par {full_name}"))
     signer.status, signer.signed_at, signer.otp_hash = "signed", now, None
     viewed = sorted(signer.pages_viewed)
+    # clock_timestamp, not the transaction's now(): keeps otp_verified < signed < completed ordered in the log
     session.add(Event(tenant_id=doc.tenant_id, document_id=doc.id, signer_id=signer.id, type="signed", ip=ip,
-                      user_agent=ua, data={"pages_viewed": viewed, "page_count": base.page_count,
-                                           "skipped_reading": len(viewed) < base.page_count,
-                                           "method": "draw" if png is not None else "type",
-                                           "level": doc.signature_level, "full_name": full_name,
-                                           "place": place}))
+                      user_agent=ua, created_at=func.clock_timestamp(),
+                      data={"pages_viewed": viewed, "page_count": base.page_count,
+                            "skipped_reading": len(viewed) < base.page_count,
+                            "method": "draw" if png is not None else "type",
+                            "level": doc.signature_level, "full_name": full_name, "place": place}))
     if all(s.status == "signed" for s in signers):
-        await finalize(session, doc)
+        await finalize(session, doc, storage=storage, settings=settings)
     await session.flush()
     return doc
 
@@ -213,6 +223,50 @@ async def refuse(session: AsyncSession, signer: Signer, reason: str, ip: str | N
     return doc
 
 
-async def finalize(session: AsyncSession, document: Document) -> None:
-    # Task 10: seal the final PDF and build the evidence certificate.
-    document.status = "completed"
+async def _add_version(session: AsyncSession, storage: Storage, doc: Document, seq: int, kind: str, pdf: bytes,
+                       page_count: int, label: str) -> str:
+    key = version_key(doc.tenant_id, doc.id, seq, kind)
+    sha = await run_in_threadpool(storage.put, key, pdf, "application/pdf")
+    session.add(DocumentVersion(tenant_id=doc.tenant_id, document_id=doc.id, seq=seq, kind=kind, storage_key=key,
+                                sha256=sha, page_count=page_count, label=label))
+    return sha
+
+
+async def finalize(session: AsyncSession, document: Document, *, storage: Storage, settings: Settings) -> None:
+    """Inside the last signature's locked transaction: seals the last signed version, adds the proof certificate.
+    Raises (so the signature rolls back) if the seal certificate is missing or unreadable."""
+    base = await latest_version(session, document.id)
+    try:
+        p12 = await run_in_threadpool(settings.seal_p12_path.read_bytes)
+        sealed = await run_in_threadpool(lambda: seal(storage.get(base.storage_key), p12=p12,
+                                                      password=settings.seal_p12_password))
+    except Exception:
+        log.exception("Scellement impossible du document %s (certificat %s)", document.id, settings.seal_p12_path)
+        raise
+    sha = await _add_version(session, storage, document, base.seq + 1, "final", sealed, base.page_count,
+                             "Version finale scellée")
+    document.status, document.completed_at = "completed", clock.now()
+    session.add(Event(tenant_id=document.tenant_id, document_id=document.id, type="completed",
+                      created_at=func.clock_timestamp(), data={"sha256": sha}))
+    await session.flush()
+    signers = list((await session.execute(select(Signer).where(
+        Signer.document_id == document.id, Signer.role == "signer").order_by(Signer.position))).scalars())
+    events = list((await session.execute(select(Event).where(Event.document_id == document.id)
+                                         .order_by(Event.created_at))).scalars())
+    tenant = await session.get(Tenant, document.tenant_id)
+    cert = await run_in_threadpool(certificate_pdf, document, signers, events, sha, tenant)
+    page_count = await run_in_threadpool(lambda: len(PdfReader(io.BytesIO(cert)).pages))
+    await _add_version(session, storage, document, base.seq + 2, "certificate", cert, page_count,
+                       "Certificat de preuve")
+
+
+_BAD_FILENAME = re.compile(r'[/\\:*?"<>|\x00-\x1f\x7f]')
+
+async def final_copies(session: AsyncSession, document: Document, storage: Storage) -> list[tuple[str, bytes]]:
+    """Attachments of the completion email: sealed PDF and proof certificate."""
+    q = select(DocumentVersion).where(DocumentVersion.document_id == document.id,
+                                      DocumentVersion.kind.in_(("final", "certificate")))
+    keys = {v.kind: v.storage_key for v in (await session.execute(q)).scalars()}
+    title = _BAD_FILENAME.sub("", document.title).strip() or document.ref
+    return [(f"{title} - signé.pdf", await run_in_threadpool(storage.get, keys["final"])),
+            ("Certificat de preuve.pdf", await run_in_threadpool(storage.get, keys["certificate"]))]

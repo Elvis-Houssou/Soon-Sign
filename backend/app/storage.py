@@ -27,6 +27,7 @@ class Storage(Protocol):
     def get(self, key: str) -> bytes: ...
     def url(self, key: str, filename: str, ttl_s: int = 300) -> str: ...
     def exists(self, key: str) -> bool: ...
+    def delete(self, key: str) -> None: ...
 
 
 def check_key(key: str) -> str:
@@ -74,6 +75,9 @@ class LocalStorage:
     def exists(self, key: str) -> bool:
         return self._path(key).is_file()
 
+    def delete(self, key: str) -> None:
+        self._path(key).unlink(missing_ok=True)
+
     def url(self, key: str, filename: str, ttl_s: int = 300) -> str:
         exp = int((clock.now() + timedelta(seconds=ttl_s)).timestamp())
         payload = _b64(json.dumps({"k": check_key(key), "f": filename, "e": exp}).encode())
@@ -110,6 +114,9 @@ class S3Storage:
             if e.response["Error"]["Code"] in ("404", "NoSuchKey", "NotFound"):
                 return False
             raise
+
+    def delete(self, key: str) -> None:
+        self.client.delete_object(Bucket=self.bucket, Key=check_key(key))  # S3 treats a missing key as success
 
     def url(self, key: str, filename: str, ttl_s: int = 300) -> str:
         return self.client.generate_presigned_url(

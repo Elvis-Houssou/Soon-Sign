@@ -56,3 +56,17 @@ async def test_bad_signature_403_and_expired_410(tmp_path, app, client, frozen_t
     frozen_time.tick(seconds=2)
     r = await client.get(url)
     assert r.status_code == 410 and "expiré" in r.json()["detail"]
+
+
+async def test_non_ascii_token_is_403(app, client):
+    assert (await client.get("/api/files/%C3%A9.x")).status_code == 403
+
+
+def test_failed_write_leaves_key_free(tmp_path, monkeypatch):
+    s = LocalStorage(tmp_path, SECRET)
+    monkeypatch.setattr("app.storage.os.link", lambda *a: (_ for _ in ()).throw(OSError("disque plein")))
+    with pytest.raises(OSError):
+        s.put("t/k.pdf", b"a", "x")
+    monkeypatch.undo()
+    assert not s.exists("t/k.pdf") and list((tmp_path / "t").iterdir()) == []
+    s.put("t/k.pdf", b"a", "x")

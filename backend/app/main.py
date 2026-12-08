@@ -1,4 +1,7 @@
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
+from fastapi.encoders import jsonable_encoder
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
 
 from app.config import Settings
 from app.mailer import ConsoleMailer, ResendMailer
@@ -9,11 +12,16 @@ from app.tenancy import router as tenancy_router
 def create_app(settings: Settings | None = None) -> FastAPI:
     app = FastAPI(title="Soon Sign")
     settings = settings or Settings()
-    if settings.env == "prod" and settings.jwt_secret == Settings.model_fields["jwt_secret"].default:
-        raise RuntimeError("SS_JWT_SECRET doit être défini en production")
+    weak = {Settings.model_fields["jwt_secret"].default, "CHANGE_ME"}
+    if settings.env == "prod" and (settings.jwt_secret in weak or len(settings.jwt_secret.encode()) < 32):
+        raise RuntimeError("SS_JWT_SECRET doit être un secret d'au moins 32 octets en production")
     app.state.settings = settings
     app.state.mailer = (ResendMailer(settings.resend_api_key, settings.platform_domain)
                         if settings.mail_backend == "resend" else ConsoleMailer())
+
+    @app.exception_handler(RequestValidationError)
+    async def invalid(request: Request, exc: RequestValidationError) -> JSONResponse:
+        return JSONResponse({"detail": "Données invalides", "errors": jsonable_encoder(exc.errors())}, 422)
 
     @app.get("/api/health")
     async def health() -> dict[str, str]:

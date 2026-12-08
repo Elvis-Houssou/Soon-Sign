@@ -31,7 +31,7 @@ def verify_password(pw: str, h: str) -> bool:
 
 def issue_session(user: User, settings: Settings) -> str:
     exp = clock.now() + timedelta(hours=settings.session_hours)
-    return jwt.encode({"sub": str(user.id), "tid": str(user.tenant_id), "exp": int(exp.timestamp())},
+    return jwt.encode({"typ": "session", "sub": str(user.id), "tid": str(user.tenant_id), "exp": int(exp.timestamp())},
                       settings.jwt_secret, algorithm="HS256")
 
 
@@ -50,11 +50,11 @@ async def current_user(request: Request, tenant: Tenant = Depends(current_tenant
     try:
         # exp is checked against clock.now() below, not the wall clock, so tests can freeze time.
         claims = jwt.decode(request.cookies.get(COOKIE, ""), request.app.state.settings.jwt_secret,
-                            algorithms=["HS256"], options={"verify_exp": False, "require": ["sub", "tid", "exp"]})
+                            algorithms=["HS256"], options={"verify_exp": False, "require": ["typ", "sub", "tid", "exp"]})
         user_id = UUID(claims["sub"])
     except (jwt.PyJWTError, ValueError):
         raise unauthorized
-    if claims["tid"] != str(tenant.id) or claims["exp"] <= clock.now().timestamp():
+    if claims["typ"] != "session" or claims["tid"] != str(tenant.id) or claims["exp"] <= clock.now().timestamp():
         raise unauthorized
     user = await session.get(User, user_id)
     if user is None:

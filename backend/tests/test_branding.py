@@ -1,11 +1,13 @@
 import io
 
 import asyncpg
+import httpx
 import pytest
 from PIL import Image
 
 from tests.conftest import TEST_DB, _pg_dsn
 
+PNG_SIG = bytes.fromhex("89504e470d0a1a0a")
 SVG = b'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><circle cx="5" cy="5" r="4"/></svg>'
 
 
@@ -33,6 +35,7 @@ async def test_light_color_rejected(admin_login):
 
 
 @pytest.mark.parametrize("body", [{}, {"color": "red"}, {"color": "#12345"}, {"mono": "lm"}, {"mono": "ABCD"},
+                                  {"mono": "ABC\n"}, {"color": "#0F6B4F\n"},
                                   {"mono": ""}, {"app_name": "A"}, {"app_name": "x" * 61}, {"app_name": "  "}])
 async def test_invalid_brand_rejected(admin_login, body):
     assert (await (await admin_login("lesmetis")).patch("/api/branding", json=body)).status_code == 422
@@ -55,6 +58,7 @@ async def test_member_cannot_upload_logo(member_login):
     b'<svg xmlns="http://www.w3.org/2000/svg"><foreignObject/></svg>',
     b'<svg xmlns="http://www.w3.org/2000/svg" style="fill:url(https://evil.example/x)"/>',
     b'<!DOCTYPE svg [<!ENTITY a "aaaa">]><svg xmlns="http://www.w3.org/2000/svg">&a;</svg>',
+    b'<svg xmlns="http://www.w3.org/2000/svg"><set attributeName="href" to="x"/></svg>',
     b'<html xmlns="http://www.w3.org/1999/xhtml"><svg/></html>',
 ])
 async def test_unsafe_svg_rejected(admin_login, svg):
@@ -103,12 +107,47 @@ async def test_no_logo_404(tenant_client):
     assert (await (await tenant_client("lesmetis")).get("/api/branding/logo")).status_code == 404
 
 
-async def test_signing_page_exposes_logo_url(sent_doc, admin_login, public_client, storage):
-    token, _ = await sent_doc()
-    c = await admin_login("lesmetis2")  # other tenant: must not leak into lesmetis
-    await c.post("/api/branding/logo", files=svg_file(SVG))
-    r = await (await public_client("lesmetis")).get(f"/api/sign/{token}")
-    assert r.json()["tenant"]["logo_url"] is None
+async def test_signing_page_exposes_logo_url_after_upload(sent_doc, app, make_user, console_session, storage):
+    from sqlalchemy import select
+
+    from app.models import Tenant
+
+    token, _ = await sent_doc()  # creates tenant lesmetis
+    async with console_session() as s:
+        tenant = (await s.execute(select(Tenant).where(Tenant.slug == "lesmetis"))).scalar_one()
+    await make_user(tenant, "chef@lesmetis.ci", "motdepasse-test", role="admin")
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="https://lesmetis.soonsign.ci") as c:
+        assert (await c.get(f"/api/sign/{token}")).json()["tenant"]["logo_url"] is None
+        assert (await c.post("/api/auth/login", json={"email": "chef@lesmetis.ci", "password": "motdepasse-test"})
+                ).status_code == 204
+        assert (await c.post("/api/branding/logo", files=svg_file(SVG))).status_code == 200
+        url = (await c.get(f"/api/sign/{token}")).json()["tenant"]["logo_url"]
+        assert url.startswith("/api/branding/logo?v=")
+        assert (await c.get(url)).status_code == 200
+
+
+async def test_forged_huge_png_rejected(admin_login):
+    import struct
+    import zlib
+
+    ihdr = struct.pack(">IIBBBBB", 60000, 60000, 8, 2, 0, 0, 0)
+    data = PNG_SIG + struct.pack(">I", 13) + b"IHDR" + ihdr + struct.pack(">I", zlib.crc32(b"IHDR" + ihdr))
+    r = await (await admin_login("lesmetis")).post("/api/branding/logo", files={"file": ("l.png", data, "image/png")})
+    assert r.status_code == 422
+
+
+async def test_app_role_cannot_update_another_tenant(admin_login, make_tenant, settings):
+    await admin_login("lesmetis")
+    await make_tenant("autre")
+    conn = await asyncpg.connect(_pg_dsn(settings.database_url, TEST_DB))
+    try:
+        async with conn.transaction():
+            mine = await conn.fetchval("SELECT id FROM tenants WHERE slug = 'lesmetis'")
+            await conn.execute("SELECT set_config('app.tenant_id', $1, true)", str(mine))
+            assert await conn.execute("UPDATE tenants SET color = '#000000' WHERE slug = 'autre'") == "UPDATE 0"
+            assert await conn.execute("UPDATE tenants SET color = '#000000' WHERE slug = 'lesmetis'") == "UPDATE 1"
+    finally:
+        await conn.close()
 
 
 async def test_app_role_cannot_update_protected_columns(admin_login, settings):

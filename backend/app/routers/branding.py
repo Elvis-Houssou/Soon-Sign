@@ -20,7 +20,7 @@ router = APIRouter()
 MAX_LOGO = 1_000_000
 HEX = re.compile(r"^#[0-9A-Fa-f]{6}$")
 MONO = re.compile(r"^[A-ZÀ-ÖØ-Þ]{1,3}$")  # A-Z plus accented capitals (É, Ç, ...)
-BAD_ELEMENTS = {"script", "foreignobject", "iframe", "embed", "object"}
+BAD_ELEMENTS = {"script", "foreignobject", "iframe", "embed", "object", "set", "animate", "animatemotion", "animatetransform"}
 BAD_CSS = re.compile(r"javascript:|@import|url\(\s*['\"]?\s*(?!#)", re.I)
 PNG_MAGIC = b"\x89PNG\r\n\x1a\n"
 CSP = "default-src 'none'; style-src 'unsafe-inline'; sandbox"
@@ -53,12 +53,12 @@ async def update_brand(body: BrandIn, tenant: Tenant = Depends(current_tenant), 
         if not 2 <= len(values["app_name"]) <= 60:
             raise HTTPException(422, "Le nom doit comporter de 2 à 60 caractères")
     if "color" in values:
-        if not HEX.match(values["color"]):
+        if not HEX.fullmatch(values["color"]):
             raise HTTPException(422, "Couleur invalide : format attendu #RRGGBB")
         values["color"] = values["color"].upper()
         if 1.05 / (_luminance(values["color"]) + 0.05) < 4.5:
             raise HTTPException(422, "Couleur trop claire pour du texte blanc")
-    if "mono" in values and not MONO.match(values["mono"]):
+    if "mono" in values and not MONO.fullmatch(values["mono"]):
         raise HTTPException(422, "Le monogramme doit comporter 1 à 3 lettres majuscules")
     await session.execute(update(Tenant).where(Tenant.id == tenant.id).values(**values))
     await session.flush()
@@ -72,7 +72,7 @@ def _check_png(data: bytes) -> None:
         with Image.open(io.BytesIO(data)) as im:
             w, h = im.size
             im.verify()
-    except (UnidentifiedImageError, OSError, SyntaxError):
+    except (UnidentifiedImageError, OSError, SyntaxError, Image.DecompressionBombError, Image.DecompressionBombWarning):
         raise HTTPException(422, "Logo refusé : image PNG illisible.")
     if w < 512 or h < 512:
         raise HTTPException(422, "Logo refusé : le PNG doit faire au moins 512 × 512 pixels.")

@@ -1,0 +1,32 @@
+[project]
+name = "soonsign-backend"
+version = "0.1.0"
+requires-python = ">=3.12"
+dependencies = [
+    "fastapi",
+    "uvicorn",
+    "sqlalchemy[asyncio]",
+    "asyncpg",
+    "alembic",
+    "pydantic-settings",
+    "argon2-cffi",
+    "pyjwt",
+    "boto3",
+    "pypdf",
+    "reportlab",
+    "pyhanko",
+    "pillow",
+    "httpx",
+    "python-multipart",
+]
+
+[dependency-groups]
+dev = ["pytest", "pytest-asyncio"]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+testpaths = ["tests"]
+pythonpath = ["."]
+
+[tool.uv]
+package = false

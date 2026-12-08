@@ -10,6 +10,7 @@ from sqlalchemy import Select, exists, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app import clock
+from app.config import Settings
 from app.frdates import abidjan
 from app.mailer import Mailer, get_mailer, render
 from app.models import Document, DocumentVersion, Event, Folder, Signer, Tenant, User
@@ -157,8 +158,7 @@ async def _locked_doc(session: AsyncSession, document_id: UUID) -> Document:
     return doc
 
 
-def _sign_url(request: Request, tenant: Tenant, signer: Signer) -> str:
-    settings = request.app.state.settings
+def _sign_url(settings: Settings, tenant: Tenant, signer: Signer) -> str:
     return _link(settings, tenant, "s", signer_link_token(signer.id, settings))
 
 
@@ -168,9 +168,9 @@ def _audit(request: Request) -> dict:
     return {"ip": request.client.host if request.client else None, "user_agent": request.headers.get("user-agent")}
 
 
-def _invite(request: Request, tenant: Tenant, sender: User, doc: Document, signer: Signer) -> Mail:
+def _invite(settings: Settings, tenant: Tenant, sender: User, doc: Document, signer: Signer) -> Mail:
     html = render("invite", tenant=tenant, full_name=signer.full_name, sender=sender.full_name, title=doc.title,
-                  message=doc.message, link=_sign_url(request, tenant, signer))
+                  message=doc.message, link=_sign_url(settings, tenant, signer))
     return signer.email, f"{tenant.app_name} : {sender.full_name} vous invite à signer « {doc.title} »", html
 
 
@@ -257,7 +257,7 @@ async def send_document(
                         field_h=f and f.h)
         signers.append(signer)
         if notify:
-            mails.append(_invite(request, tenant, user, doc, signer))
+            mails.append(_invite(request.app.state.settings, tenant, user, doc, signer))
     session.add_all(signers)
     session.add(Event(tenant_id=doc.tenant_id, document_id=doc.id, type="sent",
                       data={"user_id": str(user.id), "signers": len(signers)}, **_audit(request)))
@@ -265,7 +265,7 @@ async def send_document(
     await _commit_then_mail(session, background, mailer, tenant, mails)
     return {"id": str(doc.id), "status": doc.status, "signers": [
         {"id": str(s.id), "full_name": s.full_name, "status": s.status,
-         "sign_url": _sign_url(request, tenant, s) if s.role == "signer" else None} for s in signers]}
+         "sign_url": _sign_url(request.app.state.settings, tenant, s) if s.role == "signer" else None} for s in signers]}
 
 
 @router.post("/api/documents/{document_id}/remind")
@@ -286,7 +286,7 @@ async def remind(
         .order_by(Signer.position))).scalars().all()
     mails = []
     for signer in waiting:
-        mails.append(_invite(request, tenant, user, doc, signer))  # same link as before: tokens are deterministic
+        mails.append(_invite(request.app.state.settings, tenant, user, doc, signer))  # same link as before: tokens are deterministic
         session.add(Event(tenant_id=doc.tenant_id, document_id=doc.id, signer_id=signer.id, type="reminded",
                           data={"user_id": str(user.id)}, **_audit(request)))
     doc.last_reminder_at = clock.now()

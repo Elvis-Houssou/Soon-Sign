@@ -1,5 +1,8 @@
 import io
+import os
+import signal
 import subprocess
+import sys
 import tempfile
 import zipfile
 from pathlib import Path
@@ -11,6 +14,8 @@ from reportlab.lib.units import cm
 from reportlab.lib.utils import ImageReader
 from reportlab.pdfgen import canvas
 
+_SOFFICE = ["soffice"]  # tests swap in a fake converter
+_SOFFICE_TIMEOUT_S = 60
 _UNREADABLE = "Ce PDF est protégé ou illisible. Exportez-le sans mot de passe puis réessayez."
 
 
@@ -58,8 +63,18 @@ def _images_to_pdf(images: list[bytes]) -> bytes:
     box_w, box_h = A4[0] - 2 * margin, A4[1] - 2 * margin
     for data in images:
         try:
-            # Pillow's default MAX_IMAGE_PIXELS guard raises DecompressionBombError on huge images.
-            img = ImageOps.exif_transpose(Image.open(io.BytesIO(data))).convert("RGB")
+            img = Image.open(io.BytesIO(data))
+            # Pillow only raises above 2x MAX_IMAGE_PIXELS (it merely warns in between): refuse from 1x.
+            if img.width * img.height > Image.MAX_IMAGE_PIXELS:
+                raise ValueError("image trop grande")
+            transparent = img.mode in ("RGBA", "LA") or "transparency" in img.info
+            img = ImageOps.exif_transpose(img)
+            if transparent:
+                rgba = img.convert("RGBA")
+                img = Image.new("RGB", rgba.size, "white")
+                img.paste(rgba, mask=rgba.getchannel("A"))
+            else:
+                img = img.convert("RGB")
         except Exception:
             raise ConversionError("Cette image est illisible ou trop grande. Essayez une autre photo.")
         scale = min(box_w / img.width, box_h / img.height)
@@ -70,17 +85,37 @@ def _images_to_pdf(images: list[bytes]) -> bytes:
     return buf.getvalue()
 
 
+def _kill_tree(p: subprocess.Popen) -> None:
+    if sys.platform == "win32":
+        subprocess.run(["taskkill", "/F", "/T", "/PID", str(p.pid)], capture_output=True)
+        p.kill()
+    else:
+        os.killpg(p.pid, signal.SIGKILL)  # soffice is a wrapper: kill soffice.bin too
+    p.wait()
+
+
 def _docx_to_pdf(data: bytes) -> bytes:
     failed = ConversionError("Ce document Word n'a pas pu être converti. Exportez-le en PDF puis réessayez.")
     with tempfile.TemporaryDirectory() as tmp:
-        src = Path(tmp) / "document.docx"
+        src, out = Path(tmp) / "document.docx", Path(tmp) / "document.pdf"
         src.write_bytes(data)
+        # Own profile per call: a shared one makes concurrent conversions hand off or fail on its lock.
+        cmd = [*_SOFFICE, f"-env:UserInstallation={(Path(tmp) / 'profile').as_uri()}", "--headless", "--norestore",
+               "--convert-to", "pdf", "--outdir", tmp, str(src)]
+        group = ({"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP} if sys.platform == "win32"
+                 else {"start_new_session": True})
         try:
-            subprocess.run(["soffice", "--headless", "--convert-to", "pdf", "--outdir", tmp, str(src)],
-                           check=True, timeout=60, capture_output=True)
-            return (Path(tmp) / "document.pdf").read_bytes()
-        except (OSError, subprocess.SubprocessError):
+            p = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, **group)
+        except OSError:
             raise failed
+        try:
+            p.wait(timeout=_SOFFICE_TIMEOUT_S)
+        except subprocess.TimeoutExpired:
+            _kill_tree(p)
+            raise failed
+        if p.returncode != 0 or not out.is_file():
+            raise failed
+        return out.read_bytes()
 
 
 def to_pdf(files: list[tuple[str, bytes]]) -> bytes:

@@ -1,14 +1,17 @@
 import io
 import re
 import shutil
+import sys
+import time
 import uuid
 
 import pytest
 from PIL import Image
 from pypdf import PdfReader
-from sqlalchemy import select, update
+from sqlalchemy import func, select, update
 
-from app.models import Document, Event
+from app.models import Document, Event, Folder
+from app.services import convert
 from app.storage import LocalStorage, get_storage
 
 
@@ -31,7 +34,7 @@ async def test_create_from_pdf(member_login, fixture_bytes, versions_of, storage
     assert r.json()["status"] == "draft" and r.json()["title"] == "Contrat de prestation 2027"
     [v] = await versions_of(r.json()["id"])
     assert (v.seq, v.kind, v.label, v.page_count) == (1, "original", "Fichier importé", 4)
-    assert v.storage_key == f"{c.tenant.id}/{r.json()['id']}/001-original.pdf"
+    assert re.fullmatch(rf"{c.tenant.id}/{r.json()['id']}/001-original-[0-9a-f]{{8}}\.pdf", v.storage_key)
     assert len(PdfReader(io.BytesIO(storage.get(v.storage_key))).pages) == 4
     async with console_session() as s:
         events = (await s.execute(select(Event).where(Event.document_id == uuid.UUID(r.json()["id"])))).scalars().all()
@@ -54,13 +57,31 @@ async def test_create_from_two_photos(member_login, fixture_bytes, versions_of):
     assert [v.label for v in await versions_of(r.json()["id"])] == ["Scan original"]
 
 
-async def test_create_from_png_ignores_client_type(member_login):
+async def test_create_from_png_ignores_client_type(member_login, versions_of, storage):
     c = await member_login("lesmetis")
     buf = io.BytesIO()
-    Image.new("RGBA", (300, 200), (255, 0, 0, 128)).save(buf, "PNG")
+    Image.new("RGBA", (300, 200), (255, 0, 0, 0)).save(buf, "PNG")  # fully transparent
     r = await c.post("/api/documents", data={"title": "x"},
                      files=[("files", ("photo.pdf", buf.getvalue(), "application/pdf"))])
     assert r.status_code == 201 and r.json()["page_count"] == 1
+    [v] = await versions_of(r.json()["id"])
+    page = PdfReader(io.BytesIO(storage.get(v.storage_key))).pages[0]
+    assert page.images[0].image.convert("RGB").getpixel((10, 10)) == (255, 255, 255)  # white background, not the hidden red
+
+
+async def test_too_many_files(member_login):
+    c = await member_login("lesmetis")
+    buf = io.BytesIO()
+    Image.new("RGB", (2, 2)).save(buf, "PNG")
+    files = [("files", (f"{i}.png", buf.getvalue(), "image/png")) for i in range(51)]
+    r = await c.post("/api/documents", data={"title": "x"}, files=files)
+    assert r.status_code == 413 and r.json()["detail"] == "Trop de fichiers (50 maximum)"
+
+
+async def test_blank_title(member_login, fixture_bytes):
+    c = await member_login("lesmetis")
+    r = await c.post("/api/documents", data={"title": "   "}, files=pdf_file(fixture_bytes))
+    assert r.status_code == 422 and r.json()["detail"] == "Le titre est obligatoire."
 
 
 async def test_encrypted_pdf_rejected(member_login, fixture_bytes):
@@ -86,13 +107,19 @@ async def test_mixed_or_multiple_documents_rejected(member_login, fixture_bytes)
                   [("files", ("l.docx", fixture_bytes("lettre.docx"), "application/octet-stream")),
                    ("files", ("b.jpg", img, "image/jpeg"))]):
         assert (await c.post("/api/documents", data={"title": "x"}, files=files)).status_code == 415
-    assert (await c.post("/api/documents", data={"title": "x"})).status_code in (415, 422)
+    r = await c.post("/api/documents", data={"title": "x"})
+    assert r.status_code == 415 and r.json()["detail"] == "Format non pris en charge. Utilisez PDF, Word, JPG ou PNG."
 
 
-async def test_unknown_folder(member_login, fixture_bytes):
+async def test_unknown_folder(member_login, fixture_bytes, make_tenant, console_session):
     c = await member_login("lesmetis")
-    r = await c.post("/api/documents", data={"title": "x", "folder_id": str(uuid.uuid4())}, files=pdf_file(fixture_bytes))
-    assert r.status_code == 404 and r.json()["detail"] == "Dossier introuvable"
+    other = await make_tenant("autre")
+    async with console_session() as s:
+        foreign = Folder(tenant_id=other.id, name="Autre")
+        s.add(foreign)
+    for folder_id in (uuid.uuid4(), foreign.id):
+        r = await c.post("/api/documents", data={"title": "x", "folder_id": str(folder_id)}, files=pdf_file(fixture_bytes))
+        assert r.status_code == 404 and r.json()["detail"] == "Dossier introuvable"
 
 
 async def test_requires_login(tenant_client, fixture_bytes):
@@ -143,6 +170,32 @@ async def test_reorder_only_drafts(member_login, fixture_bytes, console_session)
     assert r.status_code == 409 and r.json()["detail"] == "Seul un brouillon peut être modifié."
 
 
+async def test_reorder_trashed_draft(member_login, fixture_bytes, console_session):
+    c = await member_login("lesmetis")
+    d = (await c.post("/api/documents", data={"title": "x"}, files=pdf_file(fixture_bytes))).json()["id"]
+    async with console_session() as s:
+        await s.execute(update(Document).where(Document.id == uuid.UUID(d)).values(deleted_at=func.now()))
+    assert (await c.post(f"/api/documents/{d}/pages", json={"order": [1]})).status_code == 404
+
+
+async def test_reorder_after_rolled_back_attempt(app, member_login, fixture_bytes, storage, versions_of):
+    c = await member_login("lesmetis")
+    d = (await c.post("/api/documents", data={"title": "x"}, files=pdf_file(fixture_bytes))).json()["id"]
+    storage.put(f"{c.tenant.id}/{d}/002-original.pdf", b"orphelin", "application/pdf")  # old deterministic key
+
+    class FailsAfterPut(LocalStorage):
+        def put(self, key, data, content_type):
+            super().put(key, data, content_type)
+            raise RuntimeError("panne après écriture")
+
+    app.dependency_overrides[get_storage] = lambda: FailsAfterPut(storage.root, storage.secret)
+    with pytest.raises(RuntimeError):
+        await c.post(f"/api/documents/{d}/pages", json={"order": [1]})
+    app.dependency_overrides[get_storage] = lambda: storage
+    r = await c.post(f"/api/documents/{d}/pages", json={"order": [1]})
+    assert r.status_code == 200 and [v.seq for v in await versions_of(d)] == [1, 2]
+
+
 async def test_reorder_other_tenant_or_unknown(member_login, fixture_bytes):
     a = await member_login("lesmetis")
     b = await member_login("autre")
@@ -157,3 +210,28 @@ async def test_create_from_docx(member_login, fixture_bytes):
     r = await c.post("/api/documents", data={"title": "Lettre"},
                      files=[("files", ("lettre.docx", fixture_bytes("lettre.docx"), "application/octet-stream"))])
     assert r.status_code == 201 and r.json()["page_count"] >= 1
+
+
+FAKE_SOFFICE = """
+import shutil, sys
+outdir = sys.argv[sys.argv.index("--outdir") + 1]
+assert any(a.startswith("-env:UserInstallation=file:") for a in sys.argv)
+shutil.copy(sys.argv[1], outdir + "/document.pdf")
+"""
+
+
+def test_docx_with_fake_soffice(monkeypatch, fixture_bytes, tmp_path):
+    pdf = tmp_path / "out.pdf"
+    pdf.write_bytes(fixture_bytes("letter_2p.pdf"))
+    monkeypatch.setattr(convert, "_SOFFICE", [sys.executable, "-c", FAKE_SOFFICE, str(pdf)])
+    out = convert.to_pdf([("lettre.docx", fixture_bytes("lettre.docx"))])
+    assert convert.page_count(out) == 2
+
+
+def test_docx_timeout_kills_converter(monkeypatch, fixture_bytes):
+    monkeypatch.setattr(convert, "_SOFFICE", [sys.executable, "-c", "import time; time.sleep(30)"])
+    monkeypatch.setattr(convert, "_SOFFICE_TIMEOUT_S", 1)
+    start = time.monotonic()
+    with pytest.raises(convert.ConversionError, match="Word"):
+        convert.to_pdf([("lettre.docx", fixture_bytes("lettre.docx"))])
+    assert time.monotonic() - start < 10

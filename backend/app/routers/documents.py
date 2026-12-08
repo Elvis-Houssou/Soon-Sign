@@ -12,14 +12,18 @@ from app.models import Document, DocumentVersion, Event, Folder, User
 from app.refs import next_ref
 from app.security import current_user
 from app.services import convert
-from app.storage import Storage, get_storage
+from app.storage import Storage, get_storage, version_key
 from app.tenancy import tenant_db
 
 router = APIRouter()
 
 
-def _key(doc: Document, seq: int, kind: str) -> str:
-    return f"{doc.tenant_id}/{doc.id}/{seq:03d}-{kind}.pdf"
+MAX_FILES = 50
+
+
+def _convert(uploads: list[tuple[str, bytes]]) -> tuple[bytes, int]:
+    pdf = convert.to_pdf(uploads)
+    return pdf, convert.page_count(pdf)
 
 
 @router.post("/api/documents", status_code=201)
@@ -32,6 +36,11 @@ async def create_document(
     session: AsyncSession = Depends(tenant_db),
     storage: Storage = Depends(get_storage),
 ) -> dict:
+    title = title.strip()
+    if not title:
+        raise HTTPException(422, "Le titre est obligatoire.")
+    if len(files) > MAX_FILES:
+        raise HTTPException(413, f"Trop de fichiers ({MAX_FILES} maximum)")
     max_mb = request.app.state.settings.max_upload_mb
     uploads = []
     for f in files:
@@ -45,13 +54,12 @@ async def create_document(
     if folder_id is not None and await session.get(Folder, folder_id) is None:
         raise HTTPException(404, "Dossier introuvable")
 
-    pdf = await run_in_threadpool(convert.to_pdf, uploads)
-    pages = convert.page_count(pdf)
+    pdf, pages = await run_in_threadpool(_convert, uploads)
     doc = Document(tenant_id=user.tenant_id, folder_id=folder_id, ref=await next_ref(session, clock.now().year),
                    title=title, created_by=user.id)
     session.add(doc)
     await session.flush()
-    key = _key(doc, 1, "original")
+    key = version_key(doc.tenant_id, doc.id, 1, "original")
     # shortcut: a DB failure after this put leaves an orphan blob; add a sweeper if it ever matters.
     sha = await run_in_threadpool(storage.put, key, pdf, "application/pdf")
     label = "Scan original" if kinds[0] == "image" else "Fichier importé"
@@ -79,7 +87,8 @@ async def reorder_pages(
     storage: Storage = Depends(get_storage),
 ) -> dict:
     # FOR UPDATE serialises concurrent edits so two requests never race for the same seq.
-    doc = (await session.execute(select(Document).where(Document.id == document_id).with_for_update())).scalar_one_or_none()
+    q = select(Document).where(Document.id == document_id, Document.deleted_at.is_(None)).with_for_update()
+    doc = (await session.execute(q)).scalar_one_or_none()
     if doc is None:
         raise HTTPException(404, "Document introuvable")
     if doc.status != "draft":
@@ -95,7 +104,7 @@ async def reorder_pages(
     pdf = await run_in_threadpool(storage.get, latest.storage_key)
     pdf = await run_in_threadpool(convert.reorder_pages, pdf, order, body.rotate)
     seq = latest.seq + 1
-    key = _key(doc, seq, "original")
+    key = version_key(doc.tenant_id, doc.id, seq, "original")
     sha = await run_in_threadpool(storage.put, key, pdf, "application/pdf")
     session.add(DocumentVersion(tenant_id=doc.tenant_id, document_id=doc.id, seq=seq, kind="original",
                                 storage_key=key, sha256=sha, page_count=len(order), label="Pages réorganisées"))

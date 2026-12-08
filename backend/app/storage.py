@@ -4,6 +4,7 @@ import hmac
 import json
 import os
 import tempfile
+import uuid
 from datetime import timedelta
 from pathlib import Path, PurePosixPath
 from typing import Protocol
@@ -14,6 +15,11 @@ from fastapi.responses import Response
 
 from app import clock
 from app.config import Settings
+
+
+def version_key(tenant_id: uuid.UUID, document_id: uuid.UUID, seq: int, kind: str) -> str:
+    """Unique per attempt: an orphan blob from a rolled-back transaction never blocks a retry of the same seq."""
+    return f"{tenant_id}/{document_id}/{seq:03d}-{kind}-{uuid.uuid4().hex[:8]}.pdf"
 
 
 class Storage(Protocol):

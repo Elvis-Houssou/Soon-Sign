@@ -28,6 +28,12 @@ TEMPLATES = {
         '<p><a href="{link}">Choisir un nouveau mot de passe</a></p>'
         "<p>Ce lien est valable 1 heure. Si vous n'êtes pas à l'origine de cette demande, ignorez cet email.</p>"
     ),
+    "invite": (
+        "<p>Bonjour {full_name},</p>"
+        "<p>{sender} vous invite à signer le document « {title} ».</p>"
+        "<p>{message}</p>"
+        '<p><a href="{link}">Ouvrir le document</a></p>'
+    ),
 }
 
 

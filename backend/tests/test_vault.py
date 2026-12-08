@@ -36,10 +36,12 @@ async def login_as(app, make_user):
 
 
 async def _age(console_session, d: str, years: int) -> None:
-    """Moves completed_at back so the retention period is over."""
+    """Moves completion back so the retention period is over (the 'completed' event is what purge_document trusts)."""
+    past = datetime.now(UTC) - timedelta(days=366 * years)
     async with console_session() as s:
-        await s.execute(update(Document).where(Document.id == uuid.UUID(d))
-                        .values(completed_at=datetime.now(UTC) - timedelta(days=366 * years)))
+        await s.execute(update(Document).where(Document.id == uuid.UUID(d)).values(completed_at=past))
+        await s.execute(update(Event).where(Event.document_id == uuid.UUID(d), Event.type == "completed")
+                        .values(created_at=past))
 
 
 # --- brief ---
@@ -158,7 +160,7 @@ async def test_purge_is_two_step_admin_only_and_keeps_tombstone(admin_login, log
         doc = await s.get(Document, uuid.UUID(d))
     assert [e.type for e in events] == ["purged"]
     assert events[0].data == {"user_id": str(a.user.id), "versions": 5} and events[0].ip is not None
-    assert doc.deleted_at is not None and doc.ref.startswith("SS-")
+    assert doc.deleted_at is not None and doc.ref.startswith("SS-") and doc.message == ""
     assert (await a.get(f"/api/documents/{d}")).status_code == 404
     assert d not in [i["id"] for i in (await a.get("/api/documents", params={"status": "trash"})).json()["items"]]
     assert (await a.delete(f"/api/documents/{d}?permanent=true")).status_code == 404
@@ -182,12 +184,53 @@ async def test_purge_function_guards(make_tenant, make_document, app_session):
     async with app_session(a.id) as s:  # another tenant's document, even trashed
         with pytest.raises(DBAPIError, match="introuvable"):
             await s.execute(text("SELECT purge_document(:d)"), {"d": d.id})
-    async with app_session(b.id) as s:  # completed within retention: the function refuses even if called directly
-        await s.execute(update(Document).where(Document.id == d.id)
-                        .values(status="completed", completed_at=datetime.now(UTC)))
+    async with app_session(b.id) as s:  # a completion event inside retention: refused even when called directly
+        s.add(Event(tenant_id=b.id, document_id=d.id, type="completed"))
     async with app_session(b.id) as s:
-        with pytest.raises(DBAPIError, match="conservation"):
+        with pytest.raises(DBAPIError, match="conservé"):
             await s.execute(text("SELECT purge_document(:d)"), {"d": d.id})
+
+
+async def test_app_role_cannot_bypass_retention(admin_login, completed_doc, app_session, versions_of):
+    c = await admin_login("lesmetis"); d = await completed_doc(c)
+    async with app_session(c.tenant.id) as s:  # what a compromised app connection could rewrite
+        await s.execute(update(Document).where(Document.id == uuid.UUID(d)).values(
+            status="draft", completed_at=datetime(1990, 1, 1, tzinfo=UTC), deleted_at=datetime.now(UTC)))
+    async with app_session(c.tenant.id) as s:
+        with pytest.raises(DBAPIError, match="conservé"):
+            await s.execute(text("SELECT purge_document(:d)"), {"d": d})
+    r = await c.delete(f"/api/documents/{d}?permanent=true")
+    assert r.status_code == 409 and r.json()["detail"].startswith("Document conservé jusqu'au")
+    assert len(await versions_of(d)) == 5
+    async with app_session(c.tenant.id) as s:  # tenants (retention_years) is read-only for the app role
+        with pytest.raises(DBAPIError):
+            await s.execute(text("UPDATE tenants SET retention_years = 0"))
+
+
+async def test_export_neutralises_formulas_and_skips_unsealed(admin_login, completed_doc, console_session, make_document):
+    c = await admin_login("lesmetis")
+    d = await completed_doc(c, folder="Contrats")
+    async with console_session() as s:
+        await s.execute(update(Event).where(Event.document_id == uuid.UUID(d), Event.type == "signed")
+                        .values(user_agent='=HYPERLINK("http://x.example","clic")'))
+    broken = await make_document(c.tenant, title="Sans version finale")
+    async with console_session() as s:
+        await s.execute(update(Document).where(Document.id == broken.id).values(
+            status="completed", folder_id=uuid.UUID(completed_doc.folder_id)))
+    r = await c.get(f"/api/folders/{completed_doc.folder_id}/export")
+    assert r.status_code == 200
+    z = zipfile.ZipFile(io.BytesIO(r.content))
+    assert len({n.split("/")[0] for n in z.namelist()}) == 1  # the unsealed document is skipped, no 500
+    journal = next(n for n in z.namelist() if n.endswith("journal.csv"))
+    rows = list(csv.reader(io.StringIO(z.read(journal).decode("utf-8-sig")), delimiter=";"))
+    signed = next(row for row in rows if row[1] == "Signature")
+    assert signed[4] == "'=HYPERLINK(\"http://x.example\",\"clic\")"
+
+
+def test_csv_cell_escaping():
+    from app.routers.vault import _cell
+    assert [_cell(v) for v in ("+225 Koffi", "-x", "@a", "\tb", "\rc", "Awa", "")] == [
+        "'+225 Koffi", "'-x", "'@a", "'\tb", "'\rc", "Awa", ""]
 
 
 async def test_download_redirects_with_french_filename(admin_login, login_as, completed_doc, versions_of):

@@ -12,16 +12,17 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import RedirectResponse, StreamingResponse
 from pydantic import BaseModel, StringConstraints
 from sqlalchemy import exists, or_, select, text
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app import clock
-from app.models import Document, DocumentVersion, Event, Folder, Signer, Tenant, User
-from app.routers.documents import _audit, retention_end, visible, visible_doc
+from app.models import Document, DocumentVersion, Event, Folder, Signer, User
+from app.routers.documents import _audit, visible, visible_doc
 from app.security import current_user, require_admin
 from app.services.certificate import EVENTS, gmt
 from app.services.signing import safe_name
 from app.storage import Storage, get_storage
-from app.tenancy import current_tenant, tenant_db
+from app.tenancy import tenant_db
 
 log = logging.getLogger(__name__)
 router = APIRouter()
@@ -35,13 +36,12 @@ async def trash_or_purge(
     request: Request,
     permanent: bool = False,
     user: User = Depends(current_user),
-    tenant: Tenant = Depends(current_tenant),
     session: AsyncSession = Depends(tenant_db),
     storage: Storage = Depends(get_storage),
 ) -> Response:
     doc = await visible_doc(session, user, document_id, lock=True)
     if permanent:
-        return await _purge(request, await require_admin(user), tenant, session, storage, doc)
+        return await _purge(request, await require_admin(user), session, storage, doc)
     if doc.deleted_at is not None:
         raise HTTPException(409, "Ce document est déjà dans la corbeille.")
     if doc.status == "sent":  # signing links stop working in the trash: cancel first, so signers are not left hanging
@@ -53,15 +53,19 @@ async def trash_or_purge(
     return Response(status_code=204)
 
 
-async def _purge(request: Request, user: User, tenant: Tenant, session: AsyncSession, storage: Storage,
-                 doc: Document) -> Response:
+async def _purge(request: Request, user: User, session: AsyncSession, storage: Storage, doc: Document) -> Response:
     if doc.deleted_at is None:
         raise HTTPException(409, "Placez d'abord le document dans la corbeille.")
-    until = retention_end(doc, tenant.retention_years)
-    if until is not None and until > clock.now():
-        raise HTTPException(409, f"Document conservé jusqu'au {until:%d/%m/%Y}")
-    # purge_document re-checks tenant, trash and retention (DB clock) and is the only way to delete versions/events.
-    keys = (await session.execute(text("SELECT purge_document(:id)"), {"id": doc.id})).scalar_one()
+    # purge_document owns the retention rule (append-only completion data, DB clock) and is the only way to delete
+    # versions/events; its SS404/SS409 errors carry the French message to return.
+    try:
+        keys = (await session.execute(text("SELECT purge_document(:id)"), {"id": doc.id})).scalar_one()
+    except DBAPIError as e:
+        pg = e.orig.__cause__
+        code = getattr(pg, "sqlstate", None)
+        if code in ("SS404", "SS409"):
+            raise HTTPException(int(code[2:]), pg.message) from None
+        raise
     session.add(Event(tenant_id=doc.tenant_id, document_id=doc.id, type="purged",
                       data={"user_id": str(user.id), "versions": len(keys)}, **_audit(request)))
     await session.flush()
@@ -248,15 +252,23 @@ async def export_folder(
                                               .where(Signer.document_id == doc.id))).tuples().all())
         events = (await session.execute(select(Event).where(Event.document_id == doc.id)
                                         .order_by(Event.created_at, Event.id))).scalars()
-        rows = [[gmt(e.created_at), EVENTS.get(e.type, e.type),
-                 signers.get(e.signer_id) or users.get(_uuid(e.data.get("user_id"))) or "",
-                 str(e.ip) if e.ip else "", e.user_agent or ""] for e in events]
+        if not {"final", "certificate"} <= keys.keys():
+            log.error("Export : document %s terminé sans version finale ou certificat, ignoré", doc.id)
+            continue
+        rows = [[_cell(v) for v in (gmt(e.created_at), EVENTS.get(e.type, e.type),
+                                    signers.get(e.signer_id) or users.get(_uuid(e.data.get("user_id"))) or "",
+                                    str(e.ip) if e.ip else "", e.user_agent or "")] for e in events]
         # ref is SS-AAAA-NNNNN and safe_name strips separators: no '/' nor a bare '..' segment can appear.
         items.append((f"{doc.ref} - {safe_name(doc.title, doc.ref)}", keys["final"], keys["certificate"], rows))
     f = await run_in_threadpool(_build_zip, items, storage)
     name = quote(f"{safe_name(folder.name, "export")}.zip", safe="")
     return StreamingResponse(_chunks(f), media_type="application/zip",
                              headers={"Content-Disposition": f"attachment; filename*=UTF-8''{name}"})
+
+
+def _cell(value: str) -> str:
+    """Spreadsheets run cells starting with = + - @ (or tab/CR) as formulas: names and user agents come from outsiders."""
+    return f"'{value}" if value[:1] in ("=", "+", "-", "@", "\t", "\r") else value
 
 
 def _uuid(value) -> UUID | None:

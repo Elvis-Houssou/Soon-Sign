@@ -1,0 +1,4 @@
+// Mirrors of what backend/app/routers return.
+export type Tenant = { name: string; app_name: string; color: string; mono: string; logo_url: string | null; slug: string };
+export type Brand = Pick<Tenant, "app_name" | "color" | "mono" | "logo_url">;
+export type Me = { id: string; email: string; full_name: string; role: "admin" | "member" };

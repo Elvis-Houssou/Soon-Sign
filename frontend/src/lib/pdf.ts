@@ -16,8 +16,10 @@ export async function loadPdf(src: string | ArrayBuffer): Promise<PDFDocumentPro
 }
 
 /** Renders page n (1-based) into the canvas at the given CSS width, sharp on high-density screens. */
-export async function renderPage(pdf: PDFDocumentProxy, n: number, canvas: HTMLCanvasElement, width: number, rotate = 0): Promise<void> {
+export async function renderPage(pdf: PDFDocumentProxy, n: number, canvas: HTMLCanvasElement, width: number, rotate = 0,
+  signal?: AbortSignal): Promise<void> {
   const page = await pdf.getPage(n);
+  if (signal?.aborted) return;
   const base = page.getViewport({ scale: 1, rotation: (page.rotate + rotate) % 360 });
   const ratio = window.devicePixelRatio || 1;
   const viewport = page.getViewport({ scale: (width / base.width) * ratio, rotation: (page.rotate + rotate) % 360 });
@@ -25,7 +27,10 @@ export async function renderPage(pdf: PDFDocumentProxy, n: number, canvas: HTMLC
   canvas.height = Math.floor(viewport.height);
   canvas.style.width = `${width}px`;
   canvas.style.height = `${Math.floor(viewport.height / ratio)}px`;
-  await page.render({ canvas, viewport }).promise;
+  const task = page.render({ canvas, viewport });
+  // A canvas takes one render at a time: a newer render (page or rotation change) cancels this one.
+  signal?.addEventListener("abort", () => task.cancel());
+  await task.promise.catch((e) => { if (!signal?.aborted) throw e; });
 }
 
 /** The latest version of a draft as bytes (the download route redirects to the stored file). */

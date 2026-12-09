@@ -1,0 +1,108 @@
+"use client";
+
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useEffect, useState } from "react";
+import { api, messageOf } from "@/lib/api";
+import { formatDateTime } from "@/lib/format";
+import { docStatus } from "@/lib/status";
+import type { DocItem, DocList } from "@/lib/types";
+import { Icon } from "./Icon";
+import { Badge, ErrorText, toast } from "./ui";
+
+export type DocQuery = { status?: string; q?: string; folder_id?: string };
+
+export function listUrl(query: DocQuery, page: number): string {
+  const p = new URLSearchParams();
+  for (const k of ["status", "q", "folder_id"] as const) if (query[k]) p.set(k, query[k]!);
+  p.set("page", String(page));
+  return `/api/documents?${p}`;
+}
+
+/** Document list of the dashboard and the vault. */
+export function DocumentTable({ query, empty }: { query: DocQuery; empty?: React.ReactNode }) {
+  const router = useRouter();
+  const [items, setItems] = useState<DocItem[] | null>(null);
+  const [total, setTotal] = useState(0);
+  const [page, setPage] = useState(1);
+  const [error, setError] = useState<string | null>(null);
+  const key = listUrl(query, 1);
+
+  useEffect(() => {
+    let live = true;
+    setItems(null);
+    setError(null);
+    setPage(1);
+    api<DocList>(key).then(
+      (r) => live && (setItems(r.items), setTotal(r.total)),
+      (e) => live && setError(messageOf(e)),
+    );
+    return () => { live = false; };
+  }, [key]);
+
+  async function more() {
+    try {
+      const r = await api<DocList>(listUrl(query, page + 1));
+      setItems((cur) => [...(cur ?? []), ...r.items]);
+      setTotal(r.total);
+      setPage(page + 1);
+    } catch (e) {
+      setError(messageOf(e));
+    }
+  }
+
+  async function remind(id: string) {
+    try {
+      await api(`/api/documents/${id}/remind`, { method: "POST" });
+      toast("Relance envoyée");
+    } catch (e) {
+      toast(messageOf(e));
+    }
+  }
+
+  if (error) return <div className="empty"><ErrorText>{error}</ErrorText></div>;
+  if (!items) return <p className="empty muted" aria-busy="true">Chargement…</p>;
+  if (!items.length)
+    return empty ?? (
+      <div className="empty">
+        <p className="muted">Aucun document pour l&apos;instant.</p>
+        <Link className="btn" href="/documents/nouveau"><Icon name="plus" />Nouveau document</Link>
+      </div>
+    );
+
+  return (
+    <>
+      <table className="table">
+        <thead>
+          <tr><th>Document</th><th className="hide-sm">Signataires</th><th>Statut</th><th className="hide-sm">Dernière activité</th><th><span className="sr">Actions</span></th></tr>
+        </thead>
+        <tbody>
+          {items.map((d) => (
+            <tr key={d.id} onClick={() => router.push(`/documents/${d.id}`)}>
+              <td>
+                <div className="doc-name">
+                  <span className="doc-ico" />
+                  <span>
+                    <Link href={`/documents/${d.id}`} style={{ textDecoration: "none" }} onClick={(e) => e.stopPropagation()}>{d.title}</Link>
+                    <span className="muted small" style={{ display: "block", fontWeight: 400 }}>{d.ref}</span>
+                  </span>
+                </div>
+              </td>
+              <td className="hide-sm small muted">{d.signers_total ? `${d.signers_done} sur ${d.signers_total} signés` : "—"}</td>
+              <td><Badge {...docStatus(d.status, d.signers_done)} /></td>
+              <td className="hide-sm muted small">{formatDateTime(d.updated_at)}</td>
+              <td>
+                {d.status === "sent" && (
+                  <button type="button" className="btn ghost rowact small" onClick={(e) => { e.stopPropagation(); remind(d.id); }}>Relancer</button>
+                )}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      {items.length < total && (
+        <div className="empty" style={{ padding: 16 }}><button type="button" className="btn ghost" onClick={more}>Charger plus</button></div>
+      )}
+    </>
+  );
+}

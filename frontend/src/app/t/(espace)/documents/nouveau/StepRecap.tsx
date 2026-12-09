@@ -4,10 +4,10 @@ import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { ErrorText, toast } from "@/components/ui";
 import { api, messageOf } from "@/lib/api";
-import type { CreatedDoc } from "@/lib/types";
+import type { CreatedDoc, Folder } from "@/lib/types";
 import type { Draft } from "./draft";
 
-type Folder = { id: string; name: string; parent_id: string | null };
+
 type Sent = { id: string; status: string; signers: { id: string; full_name: string; status: string; sign_url: string | null }[] };
 
 // Abidjan is UTC+0 all year: the UTC date is the local date.

@@ -205,3 +205,19 @@ tr:hover .rowact,tr:focus-within .rowact{opacity:1}
 .kv{display:grid;grid-template-columns:auto 1fr;gap:6px 14px;font-size:.86rem}
 .kv dt{color:var(--gris)}
 @media (max-width:1100px){.detail-grid{grid-template-columns:1fr}.journal li{grid-template-columns:1fr;gap:0}}
+/* Coffre-fort (maquettes/coffre-fort.html) */
+.vault{display:grid;grid-template-columns:250px minmax(0,1fr);gap:20px;align-items:start}
+.tree{padding:14px}
+.tree ul{list-style:none;display:grid;gap:2px}
+.tree ul ul{padding-left:18px;margin-top:2px}
+.tree .trash{margin-top:10px;border-top:1px solid var(--trait);padding-top:10px}
+.tree button{display:flex;align-items:center;gap:8px;width:100%;border:0;background:none;padding:7px 8px;border-radius:6px;text-align:left;color:var(--gris);cursor:pointer;font:inherit}
+.tree button svg{flex:none}
+.tree button:hover{background:var(--papier);color:var(--graphite)}
+.tree button[aria-current="true"]{background:var(--brand-soft);color:var(--brand);font-weight:600}
+.search{position:relative;margin-bottom:14px}
+.search>svg{position:absolute;left:12px;top:50%;transform:translateY(-50%);color:var(--gris)}
+.search .input{padding-left:40px}
+.crumbs{font-size:.88rem;color:var(--gris)}
+.crumbs b{color:var(--graphite)}
+@media (max-width:760px){.vault{grid-template-columns:1fr}}

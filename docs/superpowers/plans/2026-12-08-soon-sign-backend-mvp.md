@@ -93,7 +93,7 @@ backend/
 
 - [ ] **Step 1 :** `git init` à la racine du projet. `.gitignore` : `.venv/`, `__pycache__/`, `.env`, `backend/var/`, `*.p12`.
 - [ ] **Step 2 :** `pyproject.toml` (gestionnaire `uv`) avec les dépendances de la Tech Stack, plus `python-multipart` et `uvicorn`. `[tool.pytest.ini_options] asyncio_mode = "auto"`.
-- [ ] **Step 3 :** `docker-compose.yml` : service `db` avec `postgres:16`, port `5433:5432`, utilisateur `owner`.
+- [ ] **Step 3 :** `docker-compose.yml` : service `db` avec `postgres:16`, port `5434:5432` (5433 est pris par un autre projet), utilisateur `owner`.
 - [ ] **Step 4 : écrire le test qui échoue**
 
 ```python

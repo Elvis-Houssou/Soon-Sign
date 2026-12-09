@@ -13,7 +13,7 @@ Les navigateurs résolvent `*.localhost` vers la machine locale : aucune modific
 ## Prérequis
 
 - Node.js 20 ou plus récent, npm
-- Le backend (`../backend`) avec sa base PostgreSQL de développement : voir `../backend/README.md`
+- Le backend (`../backend`) et sa base PostgreSQL de développement (conteneur Docker, migrations Alembic appliquées)
 
 ## Configuration
 

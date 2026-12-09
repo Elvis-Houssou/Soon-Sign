@@ -258,3 +258,30 @@ def test_docx_timeout_kills_converter(monkeypatch, fixture_bytes):
     with pytest.raises(convert.ConversionError, match="Word"):
         convert.to_pdf([("lettre.docx", fixture_bytes("lettre.docx"))])
     assert time.monotonic() - start < 10
+
+
+def _jpeg(w: int, h: int, exif_orientation: int | None = None) -> bytes:
+    img = Image.effect_noise((w, h), 64).convert("RGB")  # high entropy, like a real photo
+    buf = io.BytesIO()
+    if exif_orientation:
+        exif = Image.Exif()
+        exif[0x0112] = exif_orientation
+        img.save(buf, "JPEG", quality=85, exif=exif)
+    else:
+        img.save(buf, "JPEG", quality=85)
+    return buf.getvalue()
+
+
+def test_upright_jpeg_is_embedded_as_is():
+    """A browser-prepared photo goes into the PDF untouched (DCTDecode), not re-encoded: fast and small."""
+    data = _jpeg(1500, 2000)
+    pdf = convert._images_to_pdf([data])
+    xobj = next(iter(PdfReader(io.BytesIO(pdf)).pages[0]["/Resources"]["/XObject"].values())).get_object()
+    assert xobj["/Filter"] in ("/DCTDecode", ["/DCTDecode"])
+    assert len(pdf) < len(data) * 1.2
+
+
+def test_rotated_jpeg_is_still_turned_upright():
+    pdf = convert._images_to_pdf([_jpeg(2000, 1500, exif_orientation=6)])  # 90° clockwise in EXIF
+    xobj = next(iter(PdfReader(io.BytesIO(pdf)).pages[0]["/Resources"]["/XObject"].values())).get_object()
+    assert (xobj["/Width"], xobj["/Height"]) == (1500, 2000)

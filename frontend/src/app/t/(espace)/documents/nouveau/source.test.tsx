@@ -77,6 +77,16 @@ describe("étape document", () => {
     expect(screen.getByRole("button", { name: "Continuer" })).toBeEnabled();
   });
 
+  it("photo illisible : message clair, rien n'est envoyé", async () => {
+    prepareImage.mockRejectedValueOnce(new DOMException("decode", "InvalidStateError"));
+    render(<StepSource onCreated={vi.fn()} />);
+    await userEvent.type(screen.getByLabelText("Titre du document"), "Reçu");
+    await userEvent.upload(screen.getByLabelText("Prendre en photo"), [jpg("p1.jpg")]);
+    await userEvent.click(screen.getByRole("button", { name: "Continuer" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("La photo 1 n'a pas pu être lue (format non pris en charge). Prenez-la à nouveau ou importez un JPG ou un PNG.");
+    expect(api).not.toHaveBeenCalled();
+  });
+
   it("une page capturée peut être retirée", async () => {
     render(<StepSource onCreated={vi.fn()} />);
     await userEvent.upload(screen.getByLabelText("Prendre en photo"), [jpg("p1.jpg"), jpg("p2.jpg")]);

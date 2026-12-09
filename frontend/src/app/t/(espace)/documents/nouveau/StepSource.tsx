@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Icon } from "@/components/Icon";
 import { ErrorText } from "@/components/ui";
-import { api, messageOf } from "@/lib/api";
+import { api, ApiError, messageOf } from "@/lib/api";
 import { prepareImage } from "@/lib/scan";
 import type { CreatedDoc } from "@/lib/types";
 
@@ -42,7 +42,12 @@ export function StepSource({ onCreated }: { onCreated: (doc: CreatedDoc) => void
       fd.set("title", title.trim());
       for (const [i, it] of items.entries()) {
         if (!it.url) fd.append("files", it.file, it.file.name);
-        else fd.append("files", await prepareImage(it.file, { bw: it.camera && bw }), `page-${i + 1}.jpg`);
+        else {
+          const img = await prepareImage(it.file, { bw: it.camera && bw }).catch(() => {
+            throw new ApiError(0, `La photo ${i + 1} n'a pas pu être lue (format non pris en charge). Prenez-la à nouveau ou importez un JPG ou un PNG.`);
+          });
+          fd.append("files", img, `page-${i + 1}.jpg`);
+        }
       }
       onCreated(await api<CreatedDoc>("/api/documents", { method: "POST", body: fd }));
     } catch (e) {

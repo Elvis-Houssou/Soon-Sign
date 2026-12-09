@@ -24,6 +24,12 @@ describe("api", () => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response("<html>", { status: 500 })));
     await expect(api("/api/x")).rejects.toMatchObject({ status: 500, message: "Une erreur est survenue." });
   });
+  it("erreur sans JSON : message selon le statut", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response("<html>413</html>", { status: 413 })));
+    await expect(api("/api/x")).rejects.toMatchObject({ status: 413, message: "Fichier trop volumineux. Réduisez le nombre de pages ou la taille du fichier." });
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response("<html>", { status: 502 })));
+    await expect(api("/api/x")).rejects.toMatchObject({ status: 502, message: "Connexion impossible. Vérifiez votre réseau et réessayez." });
+  });
   it("réseau coupé", async () => {
     vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new TypeError("failed")));
     await expect(api("/api/x")).rejects.toMatchObject({ status: 0, message: "Connexion impossible. Vérifiez votre réseau et réessayez." });
@@ -54,7 +60,10 @@ describe("api", () => {
 });
 
 describe("safeNext", () => {
-  it("garde les chemins du site", () => expect(safeNext("/documents/1")).toBe("/documents/1"));
+  it("garde les chemins du site", () => expect(safeNext("/documents/1?x=1#h")).toBe("/documents/1?x=1#h"));
+  it("refuse les tabulations et retours à la ligne qui mènent hors du site", () => {
+    for (const bad of ["/\t/evil.com", "/\n/evil.com", "/\r/evil.com", "\t//evil.com"]) expect(safeNext(bad)).toBe("/");
+  });
   it("refuse le reste", () => {
     for (const bad of ["//evil.com", "/\\evil.com","https://evil.com", null, ""]) expect(safeNext(bad)).toBe("/");
   });

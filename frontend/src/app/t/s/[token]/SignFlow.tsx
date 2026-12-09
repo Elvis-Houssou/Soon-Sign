@@ -36,18 +36,25 @@ export function SignFlow({ token }: { token: string }) {
   const [sheet, setSheet] = useState<"sign" | "refuse" | null>(null);
   const seen = useRef(new Set<number>());
 
+  const [pdfFailed, setPdfFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  const fail = (e: unknown) => {
+    const gone = e instanceof ApiError && (e.status === 404 || e.status === 410);
+    setEnd(gone ? { title: "Ce lien n'est plus valide", text: messageOf(e) } : { title: messageOf(e) });
+  };
+
   useEffect(() => {
     setBaseW(Math.min(680, window.innerWidth - 32));
-    api<Details>(base).then(setD, (e) => {
-      const gone = e instanceof ApiError && (e.status === 404 || e.status === 410);
-      setEnd(gone ? { title: "Ce lien n'est plus valide", text: messageOf(e) } : { title: messageOf(e) });
-    });
+    api<Details>(base).then(setD, fail);
   }, [base]);
 
   useEffect(() => {
     if (!d) return;
-    loadPdf(`${base}/pdf`).then(setPdf, () => undefined);
-  }, [d, base]);
+    loadPdf(`${base}/pdf`).then(setPdf, () => setPdfFailed(true));
+  }, [d, base, attempt]);
+
+  // A failed PDF may mean the link died meanwhile: ask the API first, so a 410 shows the end screen.
+  const retryPdf = () => api(base).then(() => { setPdfFailed(false); setAttempt((a) => a + 1); }, fail);
 
   const n = d?.document.page_count ?? 0;
 
@@ -109,6 +116,12 @@ export function SignFlow({ token }: { token: string }) {
             <button type="button" className="btn quiet small" aria-label="Agrandir" disabled={zoom === ZOOMS.length - 1} onClick={() => setZoom(zoom + 1)}>+</button>
           </span>
         </div>
+        {pdfFailed && (
+          <div className="pdf-error" role="alert">
+            <p>Le document n&apos;a pas pu être chargé. Vérifiez votre connexion.</p>
+            <button type="button" className="btn ghost" onClick={retryPdf}>Réessayer</button>
+          </div>
+        )}
         <div className="sign-pages">
           {Array.from({ length: n }, (_, i) => (
             <article key={i} data-page={i + 1} className="sign-page">

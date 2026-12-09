@@ -6,7 +6,8 @@ import { SignFlow } from "./SignFlow";
 
 const api = vi.fn();
 vi.mock("@/lib/api", async (orig) => ({ ...(await orig<typeof import("@/lib/api")>()), api: (...a: unknown[]) => api(...a) }));
-vi.mock("@/lib/pdf", () => ({ loadPdf: vi.fn().mockResolvedValue({ numPages: 3 }) }));
+const loadPdf = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/pdf", () => ({ loadPdf: (...a: unknown[]) => loadPdf(...a) }));
 vi.mock("@/components/PdfPage", () => ({ PdfPage: ({ page }: { page: number }) => <div data-testid="pdfpage">{page}</div> }));
 vi.mock("./SignaturePad", () => ({
   SignaturePad: ({ onChange }: { onChange: (v: string | null) => void }) => <button type="button" onClick={() => onChange("UE5H")}>Tracer</button>,
@@ -44,6 +45,7 @@ function serve(level = "advanced", over: Record<string, (body?: unknown) => unkn
 
 beforeEach(() => {
   api.mockReset();
+  loadPdf.mockReset().mockResolvedValue({ numPages: 3 });
   observed.length = 0;
   vi.stubGlobal("IntersectionObserver", IO);
   window.scrollTo = vi.fn();
@@ -59,6 +61,25 @@ describe("page du signataire", () => {
     expect(await screen.findByRole("heading", { name: "Ce lien n'est plus valide" })).toBeInTheDocument();
     expect(screen.getByText("Ce document a été annulé par l'expéditeur")).toBeInTheDocument();
     expect(screen.queryByTestId("pdfpage")).toBeNull();
+  });
+
+  it("PDF impossible à charger : message et Réessayer, puis écran de fin si le lien est mort", async () => {
+    serve("simple");
+    loadPdf.mockRejectedValueOnce(new Error("network"));
+    render(<SignFlow token="tok" />);
+    expect(await screen.findByRole("alert")).toHaveTextContent("Le document n'a pas pu être chargé.");
+    api.mockRejectedValue(new ApiError(410, "Ce document a été annulé par l'expéditeur"));
+    await userEvent.click(screen.getByRole("button", { name: "Réessayer" }));
+    expect(await screen.findByRole("heading", { name: "Ce lien n'est plus valide" })).toBeInTheDocument();
+  });
+
+  it("PDF : Réessayer recharge le document", async () => {
+    serve("simple");
+    loadPdf.mockRejectedValueOnce(new Error("network"));
+    render(<SignFlow token="tok" />);
+    await userEvent.click(await screen.findByRole("button", { name: "Réessayer" }));
+    await waitFor(() => expect(loadPdf).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Réessayer" })).toBeNull());
   });
 
   it("pas encore son tour : le message seul", async () => {

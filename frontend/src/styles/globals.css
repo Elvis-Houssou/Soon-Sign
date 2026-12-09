@@ -364,3 +364,4 @@ tr:hover .rowact,tr:focus-within .rowact{opacity:1}
 .site .end .btn{background:#fff;color:var(--brand)}
 .site footer{border-top:1px solid var(--trait);padding:28px 0 48px;color:var(--gris);font-size:.88rem}
 @media (max-width:900px){.site .hero,.site .proof-grid,.site .wl{grid-template-columns:1fr}.site .how,.site .plans{grid-template-columns:1fr}.site .nav-top nav a:not(.btn){display:none}.site .demo{padding:24px}.site .end{padding:32px}}
+.pdf-error{background:#FBEFE6;color:var(--alerte);border-radius:8px;padding:12px 14px;display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap;margin-bottom:12px}

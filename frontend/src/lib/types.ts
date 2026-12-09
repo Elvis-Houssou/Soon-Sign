@@ -5,3 +5,4 @@ export type Me = { id: string; email: string; full_name: string; role: "admin" |
 export type DocItem = { id: string; ref: string; title: string; status: string; signers_done: number; signers_total: number; updated_at: string };
 export type DocList = { total: number; items: DocItem[] };
 export type Stats = { pending: number; completed_this_month: number; avg_sign_minutes: number | null };
+export type CreatedDoc = { id: string; ref: string; title: string; status: string; page_count: number };

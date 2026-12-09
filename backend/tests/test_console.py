@@ -48,7 +48,7 @@ async def test_mono_fallback(console_client):
     assert r.json()["mono"] == "B"
 
 
-@pytest.mark.parametrize("slug", ["api", "Les Metis", "a", "-x", "console", "www", "x--y", "ab", "a" * 31, "fin-"])
+@pytest.mark.parametrize("slug", ["api", "Les Metis", "a", "-x", "console", "www", "x--y", "ab", "a" * 31, "fin-", "lesmetis\n"])
 async def test_bad_slugs(console_client, slug, outbox):
     r = await console_client.post("/api/console/tenants", json={**BODY, "slug": slug})
     assert r.status_code == 422 and outbox == []
@@ -60,10 +60,38 @@ async def test_duplicate_slug(console_client, make_tenant):
     assert r.status_code == 409 and r.json()["detail"] == "Cette adresse est déjà prise"
 
 
-@pytest.mark.parametrize("field,value", [("color", "#FFEE00"), ("color", "bleu"), ("plan", "gold")])
-async def test_bad_color_or_plan(console_client, field, value):
+@pytest.mark.parametrize("field,value", [("color", "#FFEE00"), ("color", "bleu"), ("plan", "gold"),
+                                         ("admin_email", "dg@assur.ci\nbcc@x.ci"), ("admin_email", "dg@assur"),
+                                         ("admin_email", "dg assur@x.ci"), ("admin_name", "x" * 201),
+                                         ("name", "x" * 201), ("app_name", "x" * 201)])
+async def test_bad_color_or_plan(console_client, field, value, outbox, console_session):
     r = await console_client.post("/api/console/tenants", json={**BODY, field: value})
+    assert r.status_code == 422 and outbox == []
+    async with console_session() as s:
+        assert (await s.execute(select(Tenant))).first() is None
+
+
+async def test_resend_invite_and_fix_admin_email(console_client, outbox, app, console_session):
+    tid = (await console_client.post("/api/console/tenants", json=BODY)).json()["id"]
+    first = outbox[-1].link_token
+    r = await console_client.post(f"/api/console/tenants/{tid}/resend-invite", json={})
+    assert r.status_code == 200 and r.json()["email"] == "dg@assur.ci" and outbox[-1].to == "dg@assur.ci"
+    assert outbox[-1].link_token != first
+    r = await console_client.post(f"/api/console/tenants/{tid}/resend-invite", json={"email": "bad\n@x"})
     assert r.status_code == 422
+    r = await console_client.post(f"/api/console/tenants/{tid}/resend-invite", json={"email": " DG@Assur-Lagune.ci "})
+    assert r.status_code == 200 and outbox[-1].to == "dg@assur-lagune.ci"
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="https://assur-lagune.soonsign.ci") as c:
+        r = await c.post("/api/auth/set-password", json={"token": first, "password": "motdepasse-dg"})
+        assert r.status_code == 400  # the previous link no longer works
+        r = await c.post("/api/auth/set-password", json={"token": outbox[-1].link_token, "password": "motdepasse-dg"})
+        assert r.status_code == 204
+        r = await c.post("/api/auth/login", json={"email": "dg@assur-lagune.ci", "password": "motdepasse-dg"})
+        assert r.status_code == 204
+    r = await console_client.post(f"/api/console/tenants/{tid}/resend-invite", json={})
+    assert r.status_code == 409  # already activated: nothing to resend
+    r = await console_client.post("/api/console/tenants/00000000-0000-0000-0000-000000000000/resend-invite", json={})
+    assert r.status_code == 404
 
 
 async def test_list_tenants(console_client, admin_login, make_user, sent_doc, frozen_time):

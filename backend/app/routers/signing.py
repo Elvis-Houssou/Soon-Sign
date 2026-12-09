@@ -13,7 +13,7 @@ from app.security import hash_token
 from app.services import signing
 from app.services.certificate import mask_email
 from app.storage import Storage, get_storage
-from app.tenancy import current_tenant, logo_url, tenant_db
+from app.tenancy import current_tenant, logo_url, TENANT_DB
 
 # Public routes: the signer is identified by the link token alone, inside the tenant of the Host.
 router = APIRouter(prefix="/api/sign/{token}")
@@ -22,7 +22,7 @@ DEAD = {"cancelled": "Ce document a été annulé", "expired": "Ce document a ex
         "refused": "Ce document a été refusé", "completed": "Ce document a déjà été signé par tous les signataires"}
 
 
-async def _target(token: str, session: AsyncSession = Depends(tenant_db)) -> tuple[Signer, Document]:
+async def _target(token: str, session: AsyncSession = TENANT_DB) -> tuple[Signer, Document]:
     q = (select(Signer, Document).join(Document, Document.id == Signer.document_id)
          .where(Signer.token_hash == hash_token(token), Document.deleted_at.is_(None)))
     row = (await session.execute(q)).one_or_none()
@@ -42,7 +42,7 @@ async def _target(token: str, session: AsyncSession = Depends(tenant_db)) -> tup
 
 @router.get("")
 async def details(request: Request, target: tuple[Signer, Document] = Depends(_target),
-                  tenant: Tenant = Depends(current_tenant), session: AsyncSession = Depends(tenant_db)) -> dict:
+                  tenant: Tenant = Depends(current_tenant), session: AsyncSession = TENANT_DB) -> dict:
     signer, doc = target
     # conditional update: concurrent first opens record a single 'opened' event
     opened = (await session.execute(update(Signer).where(Signer.id == signer.id, Signer.status == "notified")
@@ -64,7 +64,7 @@ async def details(request: Request, target: tuple[Signer, Document] = Depends(_t
 
 
 @router.get("/pdf")
-async def pdf(target: tuple[Signer, Document] = Depends(_target), session: AsyncSession = Depends(tenant_db),
+async def pdf(target: tuple[Signer, Document] = Depends(_target), session: AsyncSession = TENANT_DB,
               storage: Storage = Depends(get_storage)) -> Response:
     _, doc = target
     version = await signing.latest_version(session, doc.id)
@@ -78,7 +78,7 @@ class ViewedIn(BaseModel):
 
 @router.post("/viewed", status_code=204)
 async def viewed(body: ViewedIn, request: Request, target: tuple[Signer, Document] = Depends(_target),
-                 session: AsyncSession = Depends(tenant_db)) -> None:
+                 session: AsyncSession = TENANT_DB) -> None:
     signer, doc = target
     if not 1 <= body.page <= (await signing.latest_version(session, doc.id)).page_count:
         raise HTTPException(422, "Cette page n'existe pas")
@@ -94,7 +94,7 @@ async def viewed(body: ViewedIn, request: Request, target: tuple[Signer, Documen
 
 @router.post("/otp", status_code=204)
 async def otp(request: Request, background: BackgroundTasks, target: tuple[Signer, Document] = Depends(_target),
-              tenant: Tenant = Depends(current_tenant), session: AsyncSession = Depends(tenant_db),
+              tenant: Tenant = Depends(current_tenant), session: AsyncSession = TENANT_DB,
               mailer: Mailer = Depends(get_mailer)) -> None:
     signer, doc = target
     settings = request.app.state.settings
@@ -109,7 +109,7 @@ async def otp(request: Request, background: BackgroundTasks, target: tuple[Signe
 @router.post("/sign")
 async def sign(body: signing.SignIn, request: Request, background: BackgroundTasks,
                target: tuple[Signer, Document] = Depends(_target), tenant: Tenant = Depends(current_tenant),
-               session: AsyncSession = Depends(tenant_db), storage: Storage = Depends(get_storage),
+               session: AsyncSession = TENANT_DB, storage: Storage = Depends(get_storage),
                mailer: Mailer = Depends(get_mailer)) -> dict:
     signer, _ = target
     audit = _audit(request)
@@ -146,7 +146,7 @@ class RefuseIn(BaseModel):
 @router.post("/refuse")
 async def refuse(body: RefuseIn, request: Request, background: BackgroundTasks,
                  target: tuple[Signer, Document] = Depends(_target), tenant: Tenant = Depends(current_tenant),
-                 session: AsyncSession = Depends(tenant_db), mailer: Mailer = Depends(get_mailer)) -> dict:
+                 session: AsyncSession = TENANT_DB, mailer: Mailer = Depends(get_mailer)) -> dict:
     signer, _ = target
     audit = _audit(request)
     doc = await signing.refuse(session, signer, body.reason, audit["ip"], audit["user_agent"])

@@ -34,7 +34,7 @@ def _t(value) -> str:
 
 
 def certificate_pdf(document: Document, signers: list[Signer], events: list[Event], final_sha256: str,
-                    tenant: Tenant) -> bytes:
+                    tenant: Tenant, sent_sha256: str) -> bytes:
     styles = getSampleStyleSheet()
     h1, h2, body = styles["Title"], styles["Heading2"], styles["BodyText"]
     h1.textColor = HexColor("#6E3FA3")
@@ -59,13 +59,17 @@ def certificate_pdf(document: Document, signers: list[Signer], events: list[Even
         otp = by_signer.get((s.id, "otp_verified"))
         story += [p(f"<b>{_t(s.full_name)}</b> ({_t(mask_email(s.email))})"),
                   p(f"Niveau : {_t(LEVELS.get(data.get('level', document.signature_level), ''))}")]
+        if "full_name" in data:  # typed by the signer when signing, as stamped on the PDF
+            story.append(p(f"Nom déclaré : {_t(data['full_name'])} — Lieu : {_t(data.get('place', '—'))}"))
         if otp:
-            story.append(p(f"Code de vérification validé le {gmt(otp.created_at)}"))
+            sent_to = f" (code envoyé à {_t(otp.data['email'])})" if otp.data and otp.data.get("email") else ""
+            story.append(p(f"Code de vérification validé le {gmt(otp.created_at)}{sent_to}"))
         story += [p(f"Lecture : {reading}"), p(f"Signé le {gmt(signed and signed.created_at)}"),
                   p(f"Adresse IP : {_t(signed.ip if signed else '—')} — Appareil : "
                     f"{_t(signed.user_agent if signed and signed.user_agent else '—')}"),
                   Spacer(1, 3 * mm)]
-    story += [p("Empreinte SHA-256 du document final", h2), p(final_sha256, small), p("Chronologie", h2)]
+    story += [p("Empreinte SHA-256 du document envoyé pour signature", h2), p(sent_sha256, small),
+              p("Empreinte SHA-256 du document final", h2), p(final_sha256, small), p("Chronologie", h2)]
     for e in events:
         who = f" – {_t(names[e.signer_id])}" if e.signer_id in names else ""
         page = f" {e.data['page']}" if e.type == "page_viewed" and e.data else ""

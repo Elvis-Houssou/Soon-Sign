@@ -22,7 +22,7 @@ from app.security import current_user, require_admin
 from app.services.certificate import EVENTS, gmt
 from app.services.signing import safe_name
 from app.storage import Storage, get_storage
-from app.tenancy import tenant_db
+from app.tenancy import TENANT_DB
 
 log = logging.getLogger(__name__)
 router = APIRouter()
@@ -36,7 +36,7 @@ async def trash_or_purge(
     request: Request,
     permanent: bool = False,
     user: User = Depends(current_user),
-    session: AsyncSession = Depends(tenant_db),
+    session: AsyncSession = TENANT_DB,
     storage: Storage = Depends(get_storage),
 ) -> Response:
     doc = await visible_doc(session, user, document_id, lock=True)
@@ -87,7 +87,7 @@ async def restore(
     document_id: UUID,
     request: Request,
     user: User = Depends(current_user),
-    session: AsyncSession = Depends(tenant_db),
+    session: AsyncSession = TENANT_DB,
 ) -> Response:
     doc = await visible_doc(session, user, document_id, lock=True)
     if doc.deleted_at is None:
@@ -114,7 +114,7 @@ def _filename(doc: Document, kind: str) -> str:
 async def download_version(
     version_id: UUID,
     user: User = Depends(current_user),
-    session: AsyncSession = Depends(tenant_db),
+    session: AsyncSession = TENANT_DB,
     storage: Storage = Depends(get_storage),
 ) -> RedirectResponse:
     version = await session.get(DocumentVersion, version_id)
@@ -155,13 +155,13 @@ async def _get_folder(session: AsyncSession, folder_id: UUID) -> Folder:
 
 
 @router.get("/api/folders")
-async def list_folders(user: User = Depends(current_user), session: AsyncSession = Depends(tenant_db)) -> list[dict]:
+async def list_folders(user: User = Depends(current_user), session: AsyncSession = TENANT_DB) -> list[dict]:
     return [_folder(f) for f in (await session.execute(select(Folder).order_by(Folder.name, Folder.id))).scalars()]
 
 
 @router.post("/api/folders", status_code=201)
 async def create_folder(body: FolderIn, user: User = Depends(current_user),
-                        session: AsyncSession = Depends(tenant_db)) -> dict:
+                        session: AsyncSession = TENANT_DB) -> dict:
     if body.parent_id is not None:
         await _get_folder(session, body.parent_id)
     folder = Folder(tenant_id=user.tenant_id, name=body.name, parent_id=body.parent_id)
@@ -172,7 +172,7 @@ async def create_folder(body: FolderIn, user: User = Depends(current_user),
 
 @router.patch("/api/folders/{folder_id}")
 async def update_folder(folder_id: UUID, body: FolderPatch, user: User = Depends(current_user),
-                        session: AsyncSession = Depends(tenant_db)) -> dict:
+                        session: AsyncSession = TENANT_DB) -> dict:
     folder = await _get_folder(session, folder_id)
     if body.name is not None:
         folder.name = body.name
@@ -192,7 +192,7 @@ async def update_folder(folder_id: UUID, body: FolderPatch, user: User = Depends
 
 @router.delete("/api/folders/{folder_id}", status_code=204)
 async def delete_folder(folder_id: UUID, user: User = Depends(current_user),
-                        session: AsyncSession = Depends(tenant_db)) -> Response:
+                        session: AsyncSession = TENANT_DB) -> Response:
     folder = await _get_folder(session, folder_id)
     # Trashed documents count: the whole tenant's documents, whoever created them.
     if await session.scalar(select(or_(exists().where(Folder.parent_id == folder.id),
@@ -233,7 +233,7 @@ def _chunks(f: tempfile.SpooledTemporaryFile):
 async def export_folder(
     folder_id: UUID,
     user: User = Depends(current_user),
-    session: AsyncSession = Depends(tenant_db),
+    session: AsyncSession = TENANT_DB,
     storage: Storage = Depends(get_storage),
 ) -> StreamingResponse:
     folder = await _get_folder(session, folder_id)

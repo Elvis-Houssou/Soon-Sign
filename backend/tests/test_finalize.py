@@ -31,12 +31,14 @@ def make_signed_case():
                                                created_at=t0 + timedelta(minutes=minutes), **kw)
         events = [Event(tenant_id=tid, document_id=did, type="sent", created_at=t0, data={}),
                   ev("opened", 1, ip="41.66.10.5", user_agent="Mozilla/5.0 Test", data={}),
-                  ev("otp_verified", 3, ip="41.66.10.5", user_agent="Mozilla/5.0 Test", data={}),
+                  ev("otp_verified", 3, ip="41.66.10.5", user_agent="Mozilla/5.0 Test", data={"email": "k***@x.ci"}),
                   ev("signed", 4, ip="41.66.10.5", user_agent="Mozilla/5.0 Test",
                      data={"pages_viewed": list(pages_viewed), "page_count": page_count,
-                           "skipped_reading": len(pages_viewed) < page_count, "level": level}),
+                           "skipped_reading": len(pages_viewed) < page_count, "level": level,
+                           "full_name": "Koffi A. Yao", "place": "Bouaké"}),
                   Event(tenant_id=tid, document_id=did, type="completed", created_at=t0 + timedelta(minutes=5), data={})]
-        return {"document": doc, "signers": [signer], "events": events, "final_sha256": "ab" * 32, "tenant": tenant}
+        return {"document": doc, "signers": [signer], "events": events, "final_sha256": "ab" * 32, "tenant": tenant,
+                "sent_sha256": "cd" * 32}
 
     return make
 
@@ -87,7 +89,9 @@ async def test_finalize_versions_event_and_copies(member_login, draft_doc, publi
     sealed = storage.get(final.storage_key)
     assert sealed.startswith(b"%PDF") and b"/ByteRange" in sealed
     assert hashlib.sha256(sealed).hexdigest() == final.sha256
-    assert f"{final.sha256}" in _text(storage.get(cert.storage_key))
+    cert_txt = _text(storage.get(cert.storage_key))
+    assert final.sha256 in cert_txt and (await versions_of(doc))[1].sha256 in cert_txt  # sent version's hash too
+    assert "Nom déclaré : Awa — Lieu : Abidjan" in cert_txt
     assert (await last_event(doc, "completed")).type == "completed"
     copies = [m for m in outbox[n:] if m.attachments]
     assert sorted(m.to for m in copies) == ["a@x.ci", "cc@x.ci", "member@lesmetis.ci"]
@@ -134,6 +138,8 @@ async def test_seal_failure_once_then_retry(sent_doc, public_client, versions_of
     r = await c.post(f"/api/sign/{t}/sign", json=body)
     assert r.status_code == 200 and r.json()["document_status"] == "completed"
     assert [v.kind for v in await versions_of(doc)] == ["original", "sent", "signed", "final", "certificate"]
+    for kind in ("otp_sent", "otp_verified"):  # where the code went, in the append-only log
+        assert (await last_event(doc, kind)).data == {"email": "a***@x.ci"}
 
 
 def test_prod_seal_checks(tmp_path, dev_seal, prod_seal):
@@ -153,7 +159,9 @@ def test_certificate_contents(make_signed_case):
     txt = _text(certificate_pdf(**case))
     for needle in ("Contrat de prestation 2027", "SS-2026-04813", "Les Métis", "Koffi Yao", "k***@x.ci",
                    "a lu les 4 pages", "08/12/2026 09:34 GMT", "08/12/2026 09:33 GMT", "41.66.10.5",
-                   "Mozilla/5.0 Test", "ab" * 32, "Finalisé le : 08/12/2026 09:35 GMT", "Signé le 08/12/2026 09:34 GMT"):
+                   "Mozilla/5.0 Test", "ab" * 32, "Finalisé le : 08/12/2026 09:35 GMT", "Signé le 08/12/2026 09:34 GMT",
+                   "Empreinte SHA-256 du document envoyé pour signature", "cd" * 32,
+                   "Nom déclaré : Koffi A. Yao — Lieu : Bouaké", "(code envoyé à k***@x.ci)"):
         assert needle in txt, needle
     assert txt.index("Envoi") < txt.index("Ouverture") < txt.index("Signature –") < txt.index("Document finalisé")
 

@@ -146,6 +146,17 @@ async def test_failing_tenant_does_not_stop_others(sent_doc, make_tenant, outbox
     assert (await daily(frozen_time.current + timedelta(days=3)))["reminded"] == 1
 
 
+async def test_certificate_integrity_checked(admin_login, completed_doc, storage, versions_of, daily, console_session):
+    a = await admin_login("lesmetis")
+    d = await completed_doc(a)
+    cert = (await versions_of(d))[-1]
+    assert cert.kind == "certificate"
+    (storage.root / cert.storage_key).write_bytes(b"%PDF altered")
+    assert (await daily(datetime.now(UTC)))["integrity_errors"] == 1
+    errors = [e for e in await events_of(console_session, d) if e.type == "integrity_error"]
+    assert [e.data["version_id"] for e in errors] == [str(cert.id)]
+
+
 async def test_missing_and_altered_finals_one_ops_email(admin_login, completed_doc, storage, versions_of, daily,
                                                          outbox, console_session):
     a = await admin_login("lesmetis")
@@ -165,7 +176,8 @@ async def test_missing_and_altered_finals_one_ops_email(admin_login, completed_d
 async def test_older_finals_are_sampled(admin_login, completed_doc, storage, versions_of, daily, outbox):
     a = await admin_login("lesmetis")
     d = await completed_doc(a)
-    (storage.root / (await final_version(versions_of, d)).storage_key).write_bytes(b"%PDF altered")
+    for v in (await versions_of(d))[-2:]:  # final and certificate: the 1-version sample hits one of them
+        (storage.root / v.storage_key).write_bytes(b"%PDF altered")
     outbox.clear()
     later = datetime.now(UTC) + timedelta(days=10)  # the final version is no longer recent: only the sample sees it
     assert (await daily(later))["integrity_errors"] == 1

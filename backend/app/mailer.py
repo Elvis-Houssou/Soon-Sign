@@ -2,6 +2,7 @@ import base64
 import html as _html
 import logging
 import re
+from email.utils import formataddr
 from dataclasses import dataclass, field
 
 import httpx
@@ -114,7 +115,7 @@ class ResendMailer(Mailer):
 
     async def send(self, to, subject, html, tenant, attachments=[]):  # noqa: B006
         payload = {
-            "from": f"{tenant.app_name} <noreply@{self.platform_domain}>", "to": [to], "subject": subject,
+            "from": formataddr((tenant.app_name, f"noreply@{self.platform_domain}")), "to": [to], "subject": subject,
             "html": html,
             "attachments": [{"filename": n, "content": base64.b64encode(b).decode()} for n, b in attachments],
         }

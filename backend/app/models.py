@@ -58,6 +58,7 @@ class User(TenantScoped, Entity):
     role: Mapped[str]  # admin | member
     invite_token_hash: Mapped[str | None]
     invite_expires_at: Mapped[datetime | None]
+    disabled_at: Mapped[datetime | None]  # set by DELETE /api/team/{id}: users are never deleted (evidence)
 
 
 class Folder(TenantScoped, Entity):

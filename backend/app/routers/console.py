@@ -16,10 +16,10 @@ from app import clock, db
 from app.frdates import ABIDJAN
 from app.mailer import Mailer, get_mailer
 from app.models import Document, PlatformAdmin, Tenant, User
-from app.routers.auth import _DUMMY_HASH, Login, _norm, invite_user
+from app.routers.auth import (_DUMMY_HASH, Login, _Collect, _commit_then_mail, _norm, check_invitee, invitation_mail,
+                              invite_user)
 from app.routers.branding import check_color
-from app.routers.documents import _commit_then_mail
-from app.security import verify_password
+from app.security import new_link_token, verify_password
 from app.tenancy import RESERVED_SLUGS
 
 
@@ -32,7 +32,7 @@ def _console_host(request: Request) -> None:
 router = APIRouter(prefix="/api/console", dependencies=[Depends(_console_host)])
 
 COOKIE = "ss_console"
-SLUG = re.compile(r"^[a-z0-9](-?[a-z0-9])*$")
+SLUG = re.compile(r"[a-z0-9](-?[a-z0-9])*")  # always fullmatch
 Plan = Literal["starter", "business", "enterprise"]
 
 
@@ -41,7 +41,10 @@ async def console_db() -> AsyncIterator[AsyncSession]:
         yield s
 
 
-async def current_admin(request: Request, session: AsyncSession = Depends(console_db)) -> PlatformAdmin:
+CONSOLE_DB = Depends(console_db, scope="function")  # commits before the response, like tenancy.TENANT_DB
+
+
+async def current_admin(request: Request, session: AsyncSession = CONSOLE_DB) -> PlatformAdmin:
     unauthorized = HTTPException(401, "Session expirée, veuillez vous reconnecter")
     try:
         claims = jwt.decode(request.cookies.get(COOKIE, ""), request.app.state.settings.jwt_secret,
@@ -58,29 +61,24 @@ async def current_admin(request: Request, session: AsyncSession = Depends(consol
 
 
 class TenantIn(BaseModel):
-    name: str
+    name: str = Field(max_length=200)
     slug: str
-    app_name: str | None = None
+    app_name: str | None = Field(None, max_length=200)
     color: str
     plan: Plan
-    admin_email: str
-    admin_name: str
+    admin_email: str = Field(max_length=254)
+    admin_name: str = Field(max_length=200)
     trial: bool = False
+
+
+class ResendInvite(BaseModel):
+    email: str | None = Field(None, max_length=254)
 
 
 class TenantPatch(BaseModel):
     status: Literal["trial", "active", "suspended"] | None = None
     plan: Plan | None = None
     retention_years: int | None = Field(None, ge=10, le=50)  # OHADA: commercial records kept at least 10 years
-
-
-class _Collect(Mailer):
-    """Keeps the invitation so it is emailed only once the tenant is committed."""
-    def __init__(self) -> None:
-        self.mails: list[tuple[str, str, str]] = []
-
-    async def send(self, to, subject, html, tenant, attachments=[]):  # noqa: B006
-        self.mails.append((to, subject, html))
 
 
 def _mono(name: str) -> str:
@@ -94,7 +92,7 @@ def _tenant(t: Tenant) -> dict:
 
 
 @router.post("/login", status_code=204)
-async def login(body: Login, request: Request, response: Response, session: AsyncSession = Depends(console_db)) -> None:
+async def login(body: Login, request: Request, response: Response, session: AsyncSession = CONSOLE_DB) -> None:
     admin = (await session.execute(select(PlatformAdmin).where(PlatformAdmin.email == _norm(body.email)))
              ).scalar_one_or_none()
     ok = verify_password(body.password, admin.password_hash if admin else _DUMMY_HASH)
@@ -114,7 +112,7 @@ async def logout(response: Response) -> None:
 
 
 @router.get("/tenants")
-async def list_tenants(_: PlatformAdmin = Depends(current_admin), session: AsyncSession = Depends(console_db)) -> list[dict]:
+async def list_tenants(_: PlatformAdmin = Depends(current_admin), session: AsyncSession = CONSOLE_DB) -> list[dict]:
     month_start = clock.now().astimezone(ABIDJAN).replace(day=1, hour=0, minute=0, second=0, microsecond=0)
     users = select(func.count()).where(User.tenant_id == Tenant.id).scalar_subquery()
     sent = select(func.count()).where(Document.tenant_id == Tenant.id, Document.sent_at >= month_start).scalar_subquery()
@@ -126,13 +124,14 @@ async def list_tenants(_: PlatformAdmin = Depends(current_admin), session: Async
 
 @router.post("/tenants", status_code=201)
 async def create_tenant(body: TenantIn, request: Request, background: BackgroundTasks,
-                        _: PlatformAdmin = Depends(current_admin), session: AsyncSession = Depends(console_db),
+                        _: PlatformAdmin = Depends(current_admin), session: AsyncSession = CONSOLE_DB,
                         mailer: Mailer = Depends(get_mailer)) -> dict:
     if not (3 <= len(body.slug) <= 30 and SLUG.fullmatch(body.slug)) or body.slug in RESERVED_SLUGS:
         raise HTTPException(422, "Adresse invalide : 3 à 30 caractères, minuscules, chiffres et tirets isolés")
     name = body.name.strip()
     if not name or not body.admin_name.strip() or not body.admin_email.strip():
         raise HTTPException(422, "Le nom de l'entreprise et l'administrateur sont obligatoires")
+    check_invitee(body.admin_email, body.admin_name)
     taken = HTTPException(409, "Cette adresse est déjà prise")
     if await session.scalar(select(Tenant.id).where(Tenant.slug == body.slug)):
         raise taken
@@ -153,7 +152,7 @@ async def create_tenant(body: TenantIn, request: Request, background: Background
 
 @router.patch("/tenants/{tenant_id}")
 async def update_tenant(tenant_id: UUID, body: TenantPatch, _: PlatformAdmin = Depends(current_admin),
-                        session: AsyncSession = Depends(console_db)) -> dict:
+                        session: AsyncSession = CONSOLE_DB) -> dict:
     values = body.model_dump(exclude_none=True)
     if not values:
         raise HTTPException(422, "Aucune modification fournie")
@@ -164,3 +163,30 @@ async def update_tenant(tenant_id: UUID, body: TenantPatch, _: PlatformAdmin = D
         setattr(tenant, k, v)
     await session.flush()
     return _tenant(tenant)
+
+
+@router.post("/tenants/{tenant_id}/resend-invite")
+async def resend_invite(tenant_id: UUID, body: ResendInvite, request: Request, background: BackgroundTasks,
+                        _: PlatformAdmin = Depends(current_admin), session: AsyncSession = CONSOLE_DB,
+                        mailer: Mailer = Depends(get_mailer)) -> dict:
+    """New 7-day invitation for the tenant admin who has not set a password yet; optionally fixes a mistyped email."""
+    tenant = await session.get(Tenant, tenant_id)
+    if tenant is None:
+        raise HTTPException(404, "Entreprise introuvable")
+    q = (select(User).where(User.tenant_id == tenant.id, User.role == "admin", User.password_hash.is_(None),
+                            User.disabled_at.is_(None)).order_by(User.created_at).limit(1).with_for_update())
+    admin = (await session.execute(q)).scalar_one_or_none()
+    if admin is None:
+        raise HTTPException(409, "Aucun administrateur en attente d'activation pour cette entreprise")
+    if body.email is not None:
+        check_invitee(body.email, admin.full_name)
+        admin.email = _norm(body.email)
+    token, admin.invite_token_hash = new_link_token()
+    admin.invite_expires_at = clock.now() + timedelta(days=7)
+    try:
+        await session.flush()
+    except IntegrityError:
+        raise HTTPException(409, "Un collaborateur utilise déjà cet email")
+    await _commit_then_mail(session, background, mailer, tenant,
+                            [invitation_mail(request.app.state.settings, tenant, admin, token)])
+    return {"id": str(admin.id), "email": admin.email}

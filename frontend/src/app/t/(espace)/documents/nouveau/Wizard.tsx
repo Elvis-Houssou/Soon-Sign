@@ -4,7 +4,11 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { fetchLatestPdf, loadPdf, type PDFDocumentProxy } from "@/lib/pdf";
 import type { CreatedDoc } from "@/lib/types";
+import { emptyDraft } from "./draft";
 import { StepPages } from "./StepPages";
+import { StepPlacement } from "./StepPlacement";
+import { StepRecap } from "./StepRecap";
+import { StepSigners } from "./StepSigners";
 import { StepSource } from "./StepSource";
 
 const STEPS = ["Document", "Signataires", "Emplacement", "Envoi"];
@@ -15,6 +19,7 @@ export function Wizard() {
   const [pdf, setPdf] = useState<PDFDocumentProxy | null>(null);
   const [pagesOk, setPagesOk] = useState(false);
   const [version, setVersion] = useState(0);
+  const [draft, setDraft] = useState(emptyDraft);
 
   useEffect(() => {
     if (!doc) return;
@@ -44,7 +49,9 @@ export function Wizard() {
           <StepPages key={version} docId={doc.id} pageCount={doc.page_count} pdf={pdf}
             onDone={(changed) => { if (changed) { setPdf(null); setVersion((v) => v + 1); } setPagesOk(true); setStep(2); }} />
         )}
-        {step > 1 && doc && <p className="muted">Étape {step} : à venir.</p>}
+        {step === 2 && doc && <StepSigners initial={draft} onBack={() => { setPagesOk(false); setStep(1); }} onNext={(d) => { setDraft(d); setStep(3); }} />}
+        {step === 3 && doc && <StepPlacement initial={draft} pdf={pdf} pageCount={doc.page_count} onBack={() => setStep(2)} onNext={(d) => { setDraft(d); setStep(4); }} />}
+        {step === 4 && doc && <StepRecap doc={doc} initial={draft} onBack={() => setStep(3)} />}
       </div>
     </>
   );

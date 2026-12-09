@@ -18,7 +18,9 @@ export function PdfPage({ pdf, page, width, rotate = 0, lazy = false, label }:
 
   useEffect(() => {
     if (!pdf || !near || !ref.current) return;
-    renderPage(pdf, page, ref.current, width, rotate).catch((e) => console.error("Rendu PDF impossible", e));
+    const ctl = new AbortController();
+    renderPage(pdf, page, ref.current, width, rotate, ctl.signal).catch((e) => console.error("Rendu PDF impossible", e));
+    return () => ctl.abort();
   }, [pdf, page, width, rotate, near]);
 
   return (

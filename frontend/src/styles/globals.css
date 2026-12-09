@@ -183,3 +183,25 @@ tr:hover .rowact,tr:focus-within .rowact{opacity:1}
 .linkbox{display:flex;gap:8px}
 .linkbox .input{font-size:.85rem;color:var(--gris)}
 @media (max-width:900px){.opts,.place,.recap{grid-template-columns:1fr}.signer{grid-template-columns:28px 1fr auto}.signer .wide{grid-column:2/3}}
+/* Détail d'un document (panneau de maquettes/coffre-fort.html) */
+.btn.danger{background:var(--refus);border-color:var(--refus);color:#fff}
+.btn.ghost.danger{background:#fff;color:var(--refus)}
+.detail-grid{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:20px;max-width:1180px}
+.seal{display:flex;gap:12px;align-items:flex-start;background:#E3F4EB;color:#14603C;padding:16px}
+.seal>svg{flex:none;margin-top:2px}
+.signers{list-style:none;display:grid;margin-top:8px}
+.signers li{display:flex;justify-content:space-between;gap:16px;padding:12px 0;border-bottom:1px solid var(--trait-2)}
+.signers li:last-child{border-bottom:0}
+.journal{list-style:none;display:grid;gap:10px;margin-top:10px;font-size:.88rem}
+.journal li{display:grid;grid-template-columns:150px 1fr;gap:12px}
+.journal time{color:var(--gris);font-size:.82rem}
+.versions{list-style:none;position:relative;display:grid;gap:14px;margin-top:12px}
+.versions::before{content:"";position:absolute;left:5px;top:8px;bottom:8px;width:2px;background:var(--trait)}
+.versions li{display:grid;grid-template-columns:12px 1fr auto;gap:12px;align-items:start;font-size:.88rem;position:relative}
+.versions li::before{content:"";width:12px;height:12px;border-radius:50%;background:#fff;border:2px solid var(--gris-2);margin-top:4px}
+.versions li.final::before{background:var(--valide);border-color:var(--valide)}
+.versions time{display:block;color:var(--gris);font-size:.8rem}
+.versions a{font-size:.82rem;color:var(--brand);font-weight:600;text-decoration:none}
+.kv{display:grid;grid-template-columns:auto 1fr;gap:6px 14px;font-size:.86rem}
+.kv dt{color:var(--gris)}
+@media (max-width:1100px){.detail-grid{grid-template-columns:1fr}.journal li{grid-template-columns:1fr;gap:0}}

@@ -285,3 +285,16 @@ tr:hover .rowact,tr:focus-within .rowact{opacity:1}
 .mail .mt{background:var(--brand);color:#fff;padding:12px 14px;font-weight:700;display:flex;gap:8px;align-items:center}
 .mail .mb{padding:14px;display:grid;justify-items:start}
 @media (max-width:1100px){.brand-grid{grid-template-columns:1fr}.pv{position:static}}
+/* Console Soon (maquettes/admin.html) */
+.console .side{background:var(--graphite);border-color:var(--graphite);display:flex;flex-direction:column}
+.console .side .tenant{color:#fff;display:flex;align-items:center;gap:10px;font-weight:800}
+.console .side .nav a{color:#B7BBD0}
+.console .side .nav a[aria-current="page"]{background:rgba(255,255,255,.1);color:#fff}
+.console .side .tag{font-size:.75rem;color:#B7BBD0;padding:0 8px;margin:-6px 0 12px}
+.st{font-size:.82rem;font-weight:600}
+.st.on{color:var(--valide)} .st.trial{color:var(--alerte)} .st.off{color:var(--gris)}
+.addr{display:flex;align-items:center;border:1px solid var(--trait);border-radius:var(--r);background:#fff;overflow:hidden}
+.addr input{border:0;padding:11px 4px 11px 13px;flex:1;min-width:0;outline:none;text-align:right;font:inherit}
+.addr span{padding-right:13px;color:var(--gris)}
+.addr:focus-within{border-color:var(--brand);box-shadow:0 0 0 3px var(--brand-soft)}
+.manage section{gap:10px}

@@ -9,6 +9,7 @@ from pathlib import Path
 
 from PIL import Image, ImageOps
 from pypdf import PdfReader, PdfWriter
+from reportlab import rl_config
 from reportlab.lib.pagesizes import A4
 from reportlab.lib.units import cm
 from reportlab.lib.utils import ImageReader
@@ -61,6 +62,9 @@ def page_count(pdf: bytes) -> int:
     return len(_reader(pdf).pages)
 
 
+rl_config.useA85 = 0  # binary streams: ASCII85 only adds 25 % and time to every embedded photo
+
+
 def _images_to_pdf(images: list[bytes]) -> bytes:
     buf = io.BytesIO()
     c = canvas.Canvas(buf, pagesize=A4)
@@ -73,6 +77,10 @@ def _images_to_pdf(images: list[bytes]) -> bytes:
             if img.width * img.height > Image.MAX_IMAGE_PIXELS:
                 raise ValueError("image trop grande")
             transparent = img.mode in ("RGBA", "LA") or "transparency" in img.info
+            # An upright RGB/grey JPEG (what the web app sends) is embedded as is: re-encoding a photo as raw
+            # pixels takes seconds and makes the PDF several times larger.
+            as_is = (img.format == "JPEG" and img.mode in ("RGB", "L")
+                     and img.getexif().get(0x0112, 1) == 1)
             img = ImageOps.exif_transpose(img)
             if transparent:
                 rgba = img.convert("RGBA")
@@ -84,7 +92,7 @@ def _images_to_pdf(images: list[bytes]) -> bytes:
             raise ConversionError("Cette image est illisible ou trop grande. Essayez une autre photo.")
         scale = min(box_w / img.width, box_h / img.height)
         w, h = img.width * scale, img.height * scale
-        c.drawImage(ImageReader(img), (A4[0] - w) / 2, (A4[1] - h) / 2, w, h)
+        c.drawImage(ImageReader(io.BytesIO(data) if as_is else img), (A4[0] - w) / 2, (A4[1] - h) / 2, w, h)
         c.showPage()
     c.save()
     return buf.getvalue()

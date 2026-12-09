@@ -1,4 +1,3 @@
-import re
 from datetime import UTC, date, datetime, time
 from typing import Annotated, Literal
 from uuid import UUID, uuid4
@@ -15,11 +14,11 @@ from app.frdates import abidjan
 from app.mailer import Mailer, get_mailer, render
 from app.models import Document, DocumentVersion, Event, Folder, Signer, Tenant, User
 from app.refs import next_ref
-from app.routers.auth import _link, _send_quietly
+from app.routers.auth import Mail, _commit_then_mail, _link, valid_email
 from app.security import current_user, hash_token, signer_link_token
 from app.services import convert
 from app.storage import Storage, get_storage, version_key
-from app.tenancy import current_tenant, tenant_db
+from app.tenancy import current_tenant, TENANT_DB
 
 router = APIRouter()
 
@@ -39,7 +38,7 @@ async def create_document(
     folder_id: Annotated[UUID | None, Form()] = None,
     files: Annotated[list[UploadFile], File()] = [],
     user: User = Depends(current_user),
-    session: AsyncSession = Depends(tenant_db),
+    session: AsyncSession = TENANT_DB,
     storage: Storage = Depends(get_storage),
 ) -> dict:
     title = title.strip()
@@ -89,14 +88,10 @@ async def reorder_pages(
     document_id: UUID,
     body: PagesIn,
     user: User = Depends(current_user),
-    session: AsyncSession = Depends(tenant_db),
+    session: AsyncSession = TENANT_DB,
     storage: Storage = Depends(get_storage),
 ) -> dict:
-    # FOR UPDATE serialises concurrent edits so two requests never race for the same seq.
-    q = select(Document).where(Document.id == document_id, Document.deleted_at.is_(None)).with_for_update()
-    doc = (await session.execute(q)).scalar_one_or_none()
-    if doc is None:
-        raise HTTPException(404, "Document introuvable")
+    doc = await _locked_doc(session, user, document_id)  # FOR UPDATE: two requests never race for the same seq
     if doc.status != "draft":
         raise HTTPException(409, "Seul un brouillon peut être modifié.")
     latest = (await session.execute(select(DocumentVersion).where(DocumentVersion.document_id == doc.id)
@@ -145,15 +140,10 @@ class SendIn(BaseModel):
     folder_id: UUID | None = None
 
 
-_EMAIL = re.compile(r"[^@\s]+@[^@\s]+\.[^@\s]+")
-Mail = tuple[str, str, str] | tuple[str, str, str, list[tuple[str, bytes]]]  # to, subject, html[, attachments]
-
-
-async def _locked_doc(session: AsyncSession, document_id: UUID) -> Document:
-    # FOR UPDATE serialises concurrent send/remind/cancel on the same document.
-    q = select(Document).where(Document.id == document_id, Document.deleted_at.is_(None)).with_for_update()
-    doc = (await session.execute(q)).scalar_one_or_none()
-    if doc is None:
+async def _locked_doc(session: AsyncSession, user: User, document_id: UUID) -> Document:
+    # FOR UPDATE serialises concurrent edits; visible(): a member acts only on their own documents.
+    doc = await visible_doc(session, user, document_id, lock=True)
+    if doc.deleted_at is not None:
         raise HTTPException(404, "Document introuvable")
     return doc
 
@@ -174,22 +164,13 @@ def _invite(settings: Settings, tenant: Tenant, sender: User, doc: Document, sig
     return signer.email, f"{tenant.app_name} : {sender.full_name} vous invite à signer « {doc.title} »", html
 
 
-async def _commit_then_mail(session: AsyncSession, background: BackgroundTasks, mailer: Mailer, tenant: Tenant,
-                            mails: list[Mail]) -> None:
-    # tenant_db commits only after background tasks have run (FastAPI request-scoped teardown),
-    # so commit here: a link must never be emailed for a row that could still roll back.
-    await session.commit()
-    for to, subject, html, *attachments in mails:
-        background.add_task(_send_quietly, mailer, to, subject, html, tenant, *attachments)
-
-
 def _check_send(body: SendIn, page_count: int) -> None:
     if not any(s.role == "signer" for s in body.signers):
         raise HTTPException(422, "Ajoutez au moins un signataire")
     for s in body.signers:
         if not s.full_name.strip():
             raise HTTPException(422, "Le nom de chaque destinataire est obligatoire")
-        if not _EMAIL.fullmatch(s.email.strip()):
+        if not valid_email(s.email):
             raise HTTPException(422, f"Adresse email invalide : {s.email}")
     if len({s.email.strip().lower() for s in body.signers}) != len(body.signers):
         raise HTTPException(422, "Chaque destinataire doit avoir une adresse email différente")
@@ -213,11 +194,11 @@ async def send_document(
     background: BackgroundTasks,
     user: User = Depends(current_user),
     tenant: Tenant = Depends(current_tenant),
-    session: AsyncSession = Depends(tenant_db),
+    session: AsyncSession = TENANT_DB,
     storage: Storage = Depends(get_storage),
     mailer: Mailer = Depends(get_mailer),
 ) -> dict:
-    doc = await _locked_doc(session, document_id)
+    doc = await _locked_doc(session, user, document_id)
     if doc.status != "draft":
         raise HTTPException(409, "Ce document a déjà été envoyé")
     latest = (await session.execute(select(DocumentVersion).where(DocumentVersion.document_id == doc.id)
@@ -288,10 +269,10 @@ async def remind(
     background: BackgroundTasks,
     user: User = Depends(current_user),
     tenant: Tenant = Depends(current_tenant),
-    session: AsyncSession = Depends(tenant_db),
+    session: AsyncSession = TENANT_DB,
     mailer: Mailer = Depends(get_mailer),
 ) -> dict:
-    doc = await _locked_doc(session, document_id)
+    doc = await _locked_doc(session, user, document_id)
     if doc.status != "sent":
         raise HTTPException(409, "Ce document n'est pas en cours de signature")
     mails = await remind_waiting(session, request.app.state.settings, tenant, user, doc, clock.now(),
@@ -306,9 +287,9 @@ async def cancel(
     document_id: UUID,
     request: Request,
     user: User = Depends(current_user),
-    session: AsyncSession = Depends(tenant_db),
+    session: AsyncSession = TENANT_DB,
 ) -> dict:
-    doc = await _locked_doc(session, document_id)
+    doc = await _locked_doc(session, user, document_id)
     if doc.status != "sent":
         raise HTTPException(409, "Ce document ne peut plus être annulé")
     doc.status = "cancelled"
@@ -357,7 +338,7 @@ async def list_documents(
     q: Annotated[str | None, Query(max_length=200)] = None,
     page: Annotated[int, Query(ge=1)] = 1,
     user: User = Depends(current_user),
-    session: AsyncSession = Depends(tenant_db),
+    session: AsyncSession = TENANT_DB,
 ) -> dict:
     query = visible(select(Document), user)
     query = query.where(Document.deleted_at.is_not(None) if status == "trash" else Document.deleted_at.is_(None))
@@ -385,7 +366,7 @@ async def list_documents(
 
 
 @router.get("/api/documents/stats")  # before /api/documents/{document_id}: "stats" is not a UUID
-async def stats(user: User = Depends(current_user), session: AsyncSession = Depends(tenant_db)) -> dict:
+async def stats(user: User = Depends(current_user), session: AsyncSession = TENANT_DB) -> dict:
     base = visible(select(func.count()).select_from(Document), user).where(Document.deleted_at.is_(None))
     pending = await session.scalar(base.where(Document.status == "sent"))
     month_start = abidjan(clock.now()).replace(day=1, hour=0, minute=0, second=0, microsecond=0)
@@ -402,7 +383,7 @@ async def document_detail(
     document_id: UUID,
     user: User = Depends(current_user),
     tenant: Tenant = Depends(current_tenant),
-    session: AsyncSession = Depends(tenant_db),
+    session: AsyncSession = TENANT_DB,
 ) -> dict:
     d = await visible_doc(session, user, document_id)
     signers = (await session.execute(select(Signer).where(Signer.document_id == d.id).order_by(Signer.position))).scalars()

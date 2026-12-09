@@ -306,3 +306,57 @@ async def test_stats(admin_login, draft_doc, public_client, frozen_time):
     await sign_link(public_client, "lesmetis", urls[0])
     assert (await c.get("/api/documents/stats")).json() == {"pending": 1, "completed_this_month": 1,
                                                             "avg_sign_minutes": 90}
+
+
+# --- final review fixes ---
+
+async def test_member_cannot_act_on_colleague_document(admin_login, login_as, draft_doc):
+    a = await admin_login("lesmetis"); m1 = await login_as(a); m2 = await login_as(a)
+    draft, sent = await draft_doc(m1), await draft_doc(m1)
+    assert (await m1.post(f"/api/documents/{sent}/send", json=send_body(["k@x.ci"]))).status_code == 200
+    for path, body in ((f"{draft}/send", send_body(["k@x.ci"])), (f"{draft}/pages", {"order": [2, 1, 3, 4]}),
+                       (f"{sent}/remind", None), (f"{sent}/cancel", None)):
+        r = await m2.post(f"/api/documents/{path}", json=body)
+        assert r.status_code == 404 and r.json()["detail"] == "Document introuvable", path
+    assert (await m1.post(f"/api/documents/{sent}/remind")).status_code == 200  # the owner still can
+    assert (await a.post(f"/api/documents/{sent}/cancel")).status_code == 200  # and so can an admin
+
+
+async def _two_signers_one_refuses(c, draft_doc, public_client) -> str:
+    d = await draft_doc(c)
+    r = await c.post(f"/api/documents/{d}/send", json=send_body(["a@x.ci", "b@x.ci"], sequential=False,
+                                                                 signature_level="simple"))
+    first, second = (s["sign_url"].rsplit("/", 1)[1] for s in r.json()["signers"])
+    await sign_link(public_client, c.tenant.slug, r.json()["signers"][0]["sign_url"])
+    pc = await public_client(c.tenant.slug)
+    assert (await pc.post(f"/api/sign/{second}/refuse", json={"reason": "Montant faux"})).status_code == 200
+    return d
+
+
+async def test_partially_signed_refused_document_is_kept(admin_login, draft_doc, public_client, versions_of,
+                                                         console_session):
+    c = await admin_login("lesmetis")
+    d = await _two_signers_one_refuses(c, draft_doc, public_client)
+    assert (await c.delete(f"/api/documents/{d}")).status_code == 204
+    r = await c.delete(f"/api/documents/{d}?permanent=true")
+    assert r.status_code == 409 and r.json()["detail"].startswith("Document conservé jusqu'au")
+    assert "signed" in [v.kind for v in await versions_of(d)]
+    past = datetime.now(UTC) - timedelta(days=366 * 11)  # retention counted from the refusal
+    async with console_session() as s:
+        await s.execute(update(Event).where(Event.document_id == uuid.UUID(d)).values(created_at=past))
+    assert (await c.delete(f"/api/documents/{d}?permanent=true")).status_code == 204
+
+
+async def test_app_role_cannot_purge_partially_signed_live_document(admin_login, draft_doc, public_client,
+                                                                    app_session, versions_of):
+    c = await admin_login("lesmetis"); d = await draft_doc(c)
+    r = await c.post(f"/api/documents/{d}/send", json=send_body(["a@x.ci", "b@x.ci"], sequential=False,
+                                                                 signature_level="simple"))
+    await sign_link(public_client, "lesmetis", r.json()["signers"][0]["sign_url"])
+    async with app_session(c.tenant.id) as s:  # around the API's 409 on a 'sent' document
+        await s.execute(update(Document).where(Document.id == uuid.UUID(d)).values(
+            status="draft", deleted_at=datetime.now(UTC)))
+    async with app_session(c.tenant.id) as s:
+        with pytest.raises(DBAPIError, match="encore en cours"):
+            await s.execute(text("SELECT purge_document(:d)"), {"d": d})
+    assert "signed" in [v.kind for v in await versions_of(d)]

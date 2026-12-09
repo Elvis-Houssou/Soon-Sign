@@ -39,6 +39,11 @@ async def tenant_db(tenant: Tenant = Depends(current_tenant)) -> AsyncIterator[A
         yield s
 
 
+# scope="function": the commit runs before the response is sent and before background tasks (emails),
+# so a failed commit is an error response, never a 2xx. Use this one object everywhere (cache key includes scope).
+TENANT_DB = Depends(tenant_db, scope="function")
+
+
 def logo_url(tenant: Tenant) -> str | None:
     """Key is branding/logo-{uuid8}.ext: the uuid8 busts the cache when the logo changes."""
     if not tenant.logo_key:

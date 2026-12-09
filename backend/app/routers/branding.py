@@ -13,13 +13,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.models import Tenant, User
 from app.security import require_admin
 from app.storage import Storage, get_storage
-from app.tenancy import current_tenant, logo_url, tenant_db
+from app.tenancy import current_tenant, logo_url, TENANT_DB
 
 router = APIRouter()
 
 MAX_LOGO = 1_000_000
-HEX = re.compile(r"^#[0-9A-Fa-f]{6}$")
-MONO = re.compile(r"^[A-ZÀ-ÖØ-Þ]{1,3}$")  # A-Z plus accented capitals (É, Ç, ...)
+HEX = re.compile(r"#[0-9A-Fa-f]{6}")  # always fullmatch
+MONO = re.compile(r"[A-ZÀ-ÖØ-Þ]{1,3}")  # A-Z plus accented capitals (É, Ç, ...)
 BAD_ELEMENTS = {"script", "foreignobject", "iframe", "embed", "object", "set", "animate", "animatemotion", "animatetransform"}
 BAD_CSS = re.compile(r"javascript:|@import|url\(\s*['\"]?\s*(?!#)", re.I)
 PNG_MAGIC = b"\x89PNG\r\n\x1a\n"
@@ -54,7 +54,7 @@ def _brand(tenant: Tenant) -> dict:
 
 @router.patch("/api/branding")
 async def update_brand(body: BrandIn, tenant: Tenant = Depends(current_tenant), _: User = Depends(require_admin),
-                       session: AsyncSession = Depends(tenant_db)) -> dict:
+                       session: AsyncSession = TENANT_DB) -> dict:
     values = body.model_dump(exclude_none=True)
     if not values:
         raise HTTPException(422, "Aucune modification fournie")
@@ -114,7 +114,7 @@ def _check_svg(data: bytes) -> None:
 
 @router.post("/api/branding/logo")
 async def upload_logo(file: UploadFile, tenant: Tenant = Depends(current_tenant), _: User = Depends(require_admin),
-                      session: AsyncSession = Depends(tenant_db), storage: Storage = Depends(get_storage)) -> dict:
+                      session: AsyncSession = TENANT_DB, storage: Storage = Depends(get_storage)) -> dict:
     data = await file.read(MAX_LOGO + 1)
     if len(data) > MAX_LOGO:
         raise HTTPException(413, "Logo trop volumineux : 1 Mo maximum")

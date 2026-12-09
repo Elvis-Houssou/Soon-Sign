@@ -32,6 +32,7 @@ log = logging.getLogger(__name__)
 REMIND_EVERY = timedelta(days=3)
 RECENT = timedelta(hours=48)  # covers the previous run even if one day was missed
 SAMPLE = 0.02
+KINDS = ("final", "certificate")  # the files handed out as evidence
 
 tenant_session = asynccontextmanager(db.get_session)
 
@@ -78,11 +79,11 @@ async def _integrity(tenant: Tenant, now: datetime, storage: Storage, problems: 
     found: list[str] = []
     async with tenant_session(tenant.id) as s:
         q = select(DocumentVersion, Document.ref).join(Document, Document.id == DocumentVersion.document_id).where(
-            DocumentVersion.kind == "final")
+            DocumentVersion.kind.in_(KINDS))
         old = DocumentVersion.created_at < now - RECENT
         recent = (await s.execute(q.where(~old))).all()
         n_old = (await s.execute(select(func.count()).select_from(DocumentVersion).where(
-            DocumentVersion.kind == "final", old))).scalar_one()
+            DocumentVersion.kind.in_(KINDS), old))).scalar_one()
         k = max(1, round(n_old * SAMPLE)) if n_old else 0
         sample = (await s.execute(q.where(old).order_by(func.random()).limit(k))).all() if k else []
         for version, ref in recent + sample:

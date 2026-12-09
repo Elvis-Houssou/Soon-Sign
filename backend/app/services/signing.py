@@ -20,7 +20,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app import clock
 from app.config import Settings
 from app.models import Document, DocumentVersion, Event, Signer, Tenant
-from app.services.certificate import certificate_pdf
+from app.services.certificate import certificate_pdf, mask_email
 from app.services.seal import seal
 from app.services.stamp import Zone, auto_zone, initial_all_pages, stamp
 from app.storage import Storage, version_key
@@ -144,7 +144,7 @@ async def request_otp(session: AsyncSession, signer: Signer, settings: Settings,
     code = f"{secrets.randbelow(10**6):06d}"
     signer.otp_hash, signer.otp_expires_at, signer.otp_attempts = otp_hash(settings, code), now + ttl, 0
     session.add(Event(tenant_id=doc.tenant_id, document_id=doc.id, signer_id=signer.id, type="otp_sent", ip=ip,
-                      user_agent=ua, created_at=now))  # clock time, so the 24 h cap follows clock.now()
+                      user_agent=ua, created_at=now, data={"email": mask_email(signer.email)}))  # clock time, so the 24 h cap follows clock.now()
     await session.flush()
     return code
 
@@ -156,7 +156,7 @@ async def sign(session: AsyncSession, signer: Signer, payload: SignIn, ip: str |
     if doc.signature_level == "advanced":
         await _check_otp(session, signer, payload.otp, settings)
         session.add(Event(tenant_id=doc.tenant_id, document_id=doc.id, signer_id=signer.id, type="otp_verified",
-                          ip=ip, user_agent=ua, created_at=clock.now()))
+                          ip=ip, user_agent=ua, created_at=clock.now(), data={"email": mask_email(signer.email)}))
 
     signers = list((await session.execute(select(Signer).where(
         Signer.document_id == doc.id, Signer.role == "signer").order_by(Signer.position))).scalars())
@@ -258,7 +258,10 @@ async def _finalize(session: AsyncSession, document: Document, storage: Storage,
     events = list((await session.execute(select(Event).where(Event.document_id == document.id)
                                          .order_by(Event.created_at))).scalars())
     tenant = await session.get(Tenant, document.tenant_id)
-    cert = await run_in_threadpool(certificate_pdf, document, signers, events, sha, tenant)
+    sent_sha = (await session.execute(select(DocumentVersion.sha256).where(
+        DocumentVersion.document_id == document.id, DocumentVersion.kind == "sent")
+        .order_by(DocumentVersion.seq.desc()).limit(1))).scalar_one()
+    cert = await run_in_threadpool(certificate_pdf, document, signers, events, sha, tenant, sent_sha)
     page_count = await run_in_threadpool(lambda: len(PdfReader(io.BytesIO(cert)).pages))
     await _add_version(session, storage, document, base.seq + 2, "certificate", cert, page_count,
                        "Certificat de preuve")

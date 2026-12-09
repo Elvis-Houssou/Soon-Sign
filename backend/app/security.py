@@ -14,7 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app import clock
 from app.config import Settings
 from app.models import Tenant, User
-from app.tenancy import current_tenant, tenant_db
+from app.tenancy import current_tenant, TENANT_DB
 
 COOKIE = "ss_session"
 _hasher = PasswordHasher()
@@ -53,7 +53,7 @@ def hash_token(token: str) -> str:
 
 
 async def current_user(request: Request, tenant: Tenant = Depends(current_tenant),
-                       session: AsyncSession = Depends(tenant_db)) -> User:
+                       session: AsyncSession = TENANT_DB) -> User:
     unauthorized = HTTPException(401, "Session expirée, veuillez vous reconnecter")
     try:
         # exp is checked against clock.now() below, not the wall clock, so tests can freeze time.
@@ -65,7 +65,7 @@ async def current_user(request: Request, tenant: Tenant = Depends(current_tenant
     if claims["typ"] != "session" or claims["tid"] != str(tenant.id) or claims["exp"] <= clock.now().timestamp():
         raise unauthorized
     user = await session.get(User, user_id)
-    if user is None:
+    if user is None or user.disabled_at is not None:
         raise unauthorized
     return user
 

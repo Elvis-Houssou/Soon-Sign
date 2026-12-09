@@ -9,21 +9,21 @@ import hashlib
 import html
 import json
 import logging
-import random
 import sys
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta
 
 from fastapi import HTTPException
+from fastapi.concurrency import run_in_threadpool
 from sqlalchemy import func, select
 
 from app import clock, db
 from app.config import Settings
 from app.frdates import fr_date
 from app.mailer import Mailer, make_mailer, render
-from app.models import Document, DocumentVersion, Event, Signer, Tenant, User
+from app.models import Document, DocumentVersion, Event, Tenant, User
 from app.routers.auth import _send_quietly
-from app.routers.documents import Mail, _invite
+from app.routers.documents import Mail, remind_waiting
 from app.routers.vault import purge
 from app.storage import Storage, make_storage
 
@@ -56,38 +56,45 @@ async def _remind(session, tenant: Tenant, now: datetime, mails: list[Mail], set
                                   .with_for_update())).scalars().all()
     sent = 0
     for doc in docs:
-        sender = await session.get(User, doc.created_by)
-        waiting = (await session.execute(select(Signer).where(
-            Signer.document_id == doc.id, Signer.role == "signer", Signer.status.in_(("notified", "opened")))
-            .order_by(Signer.position))).scalars().all()
-        for signer in waiting:
-            mails.append(_invite(settings, tenant, sender, doc, signer))  # same link: tokens are deterministic
-            session.add(Event(tenant_id=doc.tenant_id, document_id=doc.id, signer_id=signer.id, type="reminded"))
-        doc.last_reminder_at = now
-        sent += len(waiting)
+        reminders = await remind_waiting(session, settings, tenant, await session.get(User, doc.created_by), doc, now,
+                                         {})
+        mails += reminders
+        sent += len(reminders)
     return sent
 
 
-async def _integrity(session, tenant: Tenant, now: datetime, storage: Storage, rng: random.Random,
-                     problems: list[str]) -> int:
-    rows = (await session.execute(select(DocumentVersion, Document.ref).join(
-        Document, Document.id == DocumentVersion.document_id).where(DocumentVersion.kind == "final"))).all()
-    recent = [r for r in rows if r[0].created_at >= now - RECENT]
-    older = [r for r in rows if r[0].created_at < now - RECENT]
-    checked = recent + rng.sample(older, max(1, round(len(older) * SAMPLE))) if older else recent
-    errors = 0
-    for version, ref in checked:
-        actual = (hashlib.sha256(storage.get(version.storage_key)).hexdigest()
-                  if storage.exists(version.storage_key) else "missing")
-        if actual == version.sha256:
-            continue
-        errors += 1
-        data = {"version_id": str(version.id), "expected": version.sha256, "actual": actual}
-        session.add(Event(tenant_id=version.tenant_id, document_id=version.document_id, type="integrity_error",
-                          data=data))
-        problems.append(f"{tenant.slug} {ref} version {version.id} : attendu {version.sha256}, obtenu {actual}")
-        log.error("Intégrité : %s", problems[-1])
-    return errors
+async def _hash(storage: Storage, key: str) -> str:
+    try:
+        if not await run_in_threadpool(storage.exists, key):
+            return "missing"
+        return hashlib.sha256(await run_in_threadpool(storage.get, key)).hexdigest()
+    except Exception:
+        log.exception("Intégrité : lecture impossible de %s", key)
+        return "unreadable"
+
+
+async def _integrity(tenant: Tenant, now: datetime, storage: Storage, problems: list[str]) -> int:
+    """Own transaction, after expiry/reminders committed: a storage failure never rolls those back."""
+    found: list[str] = []
+    async with tenant_session(tenant.id) as s:
+        q = select(DocumentVersion, Document.ref).join(Document, Document.id == DocumentVersion.document_id).where(
+            DocumentVersion.kind == "final")
+        old = DocumentVersion.created_at < now - RECENT
+        recent = (await s.execute(q.where(~old))).all()
+        n_old = (await s.execute(select(func.count()).select_from(DocumentVersion).where(
+            DocumentVersion.kind == "final", old))).scalar_one()
+        k = max(1, round(n_old * SAMPLE)) if n_old else 0
+        sample = (await s.execute(q.where(old).order_by(func.random()).limit(k))).all() if k else []
+        for version, ref in recent + sample:
+            actual = await _hash(storage, version.storage_key)
+            if actual == version.sha256:
+                continue
+            s.add(Event(tenant_id=version.tenant_id, document_id=version.document_id, type="integrity_error",
+                        data={"version_id": str(version.id), "expected": version.sha256, "actual": actual}))
+            found.append(f"{tenant.slug} {ref} version {version.id} : attendu {version.sha256}, obtenu {actual}")
+            log.error("Intégrité : %s", found[-1])
+    problems += found  # only once the events are committed
+    return len(found)
 
 
 async def _purge_trash(tenant: Tenant, now: datetime, settings: Settings, storage: Storage) -> int:
@@ -103,43 +110,45 @@ async def _purge_trash(tenant: Tenant, now: datetime, settings: Settings, storag
             purged += 1
         except HTTPException as e:
             if e.status_code != 409:  # 409: still under retention, stays in the trash
-                raise
+                log.error("Purge impossible du document %s : %s", doc_id, e.detail)
+        except Exception:
+            log.exception("Purge impossible du document %s", doc_id)
     return purged
 
 
 async def _tenant(tenant: Tenant, now: datetime, settings: Settings, mailer: Mailer, storage: Storage,
-                  rng: random.Random, counts: dict[str, int], problems: list[str]) -> None:
+                  counts: dict[str, int], problems: list[str]) -> None:
     mails: list[Mail] = []
     active = tenant.status != "suspended"  # a suspended account still expires documents, but sends no email
     async with tenant_session(tenant.id) as s:
         expired = await _expire(s, tenant, now, mails)
         reminded = await _remind(s, tenant, now, mails, settings) if active else 0
-        errors = await _integrity(s, tenant, now, storage, rng, problems)
     counts["expired"] += expired
     counts["reminded"] += reminded
-    counts["integrity_errors"] += errors
     # Committed above: no email for a row that could still roll back.
     for to, subject, body, *attachments in mails if active else []:
         await _send_quietly(mailer, to, subject, body, tenant, *attachments)
+    counts["integrity_errors"] += await _integrity(tenant, now, storage, problems)
     counts["purged"] += await _purge_trash(tenant, now, settings, storage)
 
 
 async def run_daily(now: datetime, *, settings: Settings | None = None, mailer: Mailer | None = None,
-                    storage: Storage | None = None, rng: random.Random | None = None) -> dict[str, int]:
+                    storage: Storage | None = None) -> dict[str, int]:
     settings = settings or Settings()
-    mailer, storage, rng = mailer or make_mailer(settings), storage or make_storage(settings), rng or random.Random()
+    mailer, storage = mailer or make_mailer(settings), storage or make_storage(settings)
     async with asynccontextmanager(db.console_session)() as s:
         tenants = (await s.execute(select(Tenant).order_by(Tenant.slug))).scalars().all()
     counts = {"reminded": 0, "expired": 0, "integrity_errors": 0, "purged": 0}
     problems: list[str] = []
     for tenant in tenants:
         try:
-            await _tenant(tenant, now, settings, mailer, storage, rng, counts, problems)
+            await _tenant(tenant, now, settings, mailer, storage, counts, problems)
         except Exception:
             log.exception("Tâche quotidienne : échec pour l'entreprise %s", tenant.slug)
     if problems and settings.ops_email:
         body = "<p>Écarts d'intégrité détectés :</p><ul>" + "".join(
             f"<li>{html.escape(p)}</li>" for p in problems) + "</ul>"
+        # transient Tenant: Mailer.send only reads it for the sender name, never stored
         await _send_quietly(mailer, settings.ops_email, f"Soon Sign : {len(problems)} écart(s) d'intégrité", body,
                             Tenant(app_name="Soon Sign"))
     return counts

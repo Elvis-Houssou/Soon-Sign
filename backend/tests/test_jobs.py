@@ -1,4 +1,4 @@
-import random
+import hashlib
 import uuid
 from datetime import UTC, datetime, timedelta
 
@@ -6,7 +6,8 @@ import pytest
 from sqlalchemy import select, update
 
 from app import jobs
-from app.models import Document, Event, Tenant
+from app.models import Document, DocumentVersion, Event, Tenant
+from tests.test_send import send_body
 
 ZERO = {"reminded": 0, "expired": 0, "integrity_errors": 0, "purged": 0}
 
@@ -14,9 +15,9 @@ ZERO = {"reminded": 0, "expired": 0, "integrity_errors": 0, "purged": 0}
 @pytest.fixture
 def daily(app, settings, storage):
     """daily(now, **overrides): run_daily with this test's mailer (outbox) and storage."""
-    def run(now, rng=None, **settings_overrides):
+    def run(now, **settings_overrides):
         return jobs.run_daily(now, settings=settings.model_copy(update=settings_overrides),
-                              mailer=app.state.mailer, storage=storage, rng=rng)
+                              mailer=app.state.mailer, storage=storage)
 
     return run
 
@@ -167,7 +168,7 @@ async def test_older_finals_are_sampled(admin_login, completed_doc, storage, ver
     (storage.root / (await final_version(versions_of, d)).storage_key).write_bytes(b"%PDF altered")
     outbox.clear()
     later = datetime.now(UTC) + timedelta(days=10)  # the final version is no longer recent: only the sample sees it
-    assert (await daily(later, rng=random.Random(1)))["integrity_errors"] == 1
+    assert (await daily(later))["integrity_errors"] == 1
     assert outbox == []  # ops_email empty: logged, never emailed
 
 
@@ -178,3 +179,32 @@ def test_cli_prints_counters(monkeypatch, capsys):
     monkeypatch.setattr(jobs, "run_daily", fake)
     assert jobs.main(["daily"]) == 0
     assert '"reminded": 2' in capsys.readouterr().out
+
+
+async def test_unreadable_file_keeps_expiry_and_reminders(admin_login, draft_doc, completed_doc, storage, versions_of,
+                                                         frozen_time, daily, outbox, console_session, monkeypatch):
+    a = await admin_login("lesmetis")
+    done = await completed_doc(a)
+    d = await draft_doc(a)
+    r = await a.post(f"/api/documents/{d}/send", json=send_body(["koffi@x.ci"], expires_at="2026-12-09"))
+    assert r.status_code == 200, r.text
+    key = (await final_version(versions_of, done)).storage_key
+    real_get = storage.get
+    monkeypatch.setattr(storage, "get", lambda k: (_ for _ in ()).throw(OSError("disque")) if k == key else real_get(k))
+    outbox.clear()
+    counts = await daily(datetime(2026, 12, 10, 6, tzinfo=UTC), ops_email="ops@soon.ci")
+    assert (counts["expired"], counts["integrity_errors"]) == (1, 1)
+    assert (await doc_row(console_session, d)).status == "expired"
+    assert sorted(m.to for m in outbox) == ["admin@lesmetis.ci", "ops@soon.ci"]
+    assert [e.data["actual"] for e in await events_of(console_session, done) if e.type == "integrity_error"]         == ["unreadable"]
+
+
+async def test_two_percent_of_older_finals_checked(make_tenant, make_document, console_session, daily):
+    t = await make_tenant("lesmetis")
+    d = await make_document(t)
+    old = datetime.now(UTC) - timedelta(days=10)
+    async with console_session() as s:  # 100 old finals whose files are all missing: each one checked is an error
+        s.add_all(DocumentVersion(tenant_id=t.id, document_id=d.id, seq=i, kind="final", storage_key=f"x/{i}.pdf",
+                                  sha256=hashlib.sha256(b"").hexdigest(), page_count=1, created_at=old)
+                  for i in range(1, 101))
+    assert (await daily(datetime.now(UTC)))["integrity_errors"] == 2

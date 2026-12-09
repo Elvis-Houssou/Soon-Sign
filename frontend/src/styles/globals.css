@@ -138,3 +138,27 @@ tr:hover .rowact,tr:focus-within .rowact{opacity:1}
 .empty{padding:48px 20px;text-align:center;display:grid;gap:14px;justify-items:center}
 @media (max-width:700px){.hide-sm{display:none}}
 @media (hover:none){.rowact{opacity:1}}
+/* Nouveau document (maquettes/nouveau.html) */
+.steps{display:flex;gap:6px;margin-bottom:28px;flex-wrap:wrap;list-style:none}
+.steps li{display:flex;align-items:center;gap:8px;color:var(--gris);font-weight:600;font-size:.9rem;padding-right:14px}
+.steps li span{width:26px;height:26px;border-radius:50%;border:1.5px solid var(--trait);display:grid;place-items:center;font-size:.8rem;background:#fff}
+.steps li[aria-current="step"]{color:var(--graphite)}
+.steps li[aria-current="step"] span{background:var(--brand);border-color:var(--brand);color:#fff}
+.steps li.done span{background:var(--brand-soft);border-color:var(--brand-soft);color:var(--brand)}
+.stage{max-width:980px}
+.nav-btns{display:flex;justify-content:space-between;margin-top:24px;gap:12px}
+.choose{display:grid;grid-template-columns:1fr 1fr;gap:20px}
+.drop{border:2px dashed var(--trait);border-radius:12px;background:#fff;display:grid;justify-items:center;text-align:center;padding:28px;gap:10px;align-content:center;color:var(--graphite)}
+.drop>svg{color:var(--brand)}
+.drop label.btn{position:relative}
+.drop label.btn:focus-within{outline:3px solid color-mix(in srgb,var(--brand) 55%,white);outline-offset:2px}
+.shots{display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+.shot{width:72px;position:relative;border:1px solid var(--trait);border-radius:4px;background:#fff;overflow:hidden}
+.shot img{width:100%;aspect-ratio:1/1.35;object-fit:cover}
+.shot .btn{position:absolute;top:2px;right:2px;padding:2px;background:rgba(255,255,255,.9)}
+.toggle{display:flex;align-items:center;gap:10px;font-size:.9rem}
+.toggle input{width:18px;height:18px;accent-color:var(--brand)}
+.pagegrid{list-style:none;display:flex;flex-wrap:wrap;gap:18px}
+.pagegrid li{display:grid;gap:6px;justify-items:center}
+.pagegrid canvas{border-radius:3px;box-shadow:0 1px 2px rgba(23,26,38,.08),0 8px 20px -12px rgba(23,26,38,.3)}
+@media (max-width:900px){.choose{grid-template-columns:1fr}}

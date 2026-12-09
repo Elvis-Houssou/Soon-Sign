@@ -268,6 +268,19 @@ async def send_document(
          "sign_url": _sign_url(request.app.state.settings, tenant, s) if s.role == "signer" else None} for s in signers]}
 
 
+async def remind_waiting(session: AsyncSession, settings: Settings, tenant: Tenant, sender: User, doc: Document,
+                         now: datetime, data: dict, ip: str | None = None, user_agent: str | None = None) -> list[Mail]:
+    """Reminds the signers whose turn it is (manual route and daily job); the caller commits, then sends."""
+    waiting = (await session.execute(select(Signer).where(
+        Signer.document_id == doc.id, Signer.role == "signer", Signer.status.in_(("notified", "opened")))
+        .order_by(Signer.position))).scalars().all()
+    for signer in waiting:
+        session.add(Event(tenant_id=doc.tenant_id, document_id=doc.id, signer_id=signer.id, type="reminded",
+                          data=data, ip=ip, user_agent=user_agent))
+    doc.last_reminder_at = now
+    return [_invite(settings, tenant, sender, doc, s) for s in waiting]  # same link as before: tokens are deterministic
+
+
 @router.post("/api/documents/{document_id}/remind")
 async def remind(
     document_id: UUID,
@@ -281,18 +294,11 @@ async def remind(
     doc = await _locked_doc(session, document_id)
     if doc.status != "sent":
         raise HTTPException(409, "Ce document n'est pas en cours de signature")
-    waiting = (await session.execute(select(Signer).where(
-        Signer.document_id == doc.id, Signer.role == "signer", Signer.status.in_(("notified", "opened")))
-        .order_by(Signer.position))).scalars().all()
-    mails = []
-    for signer in waiting:
-        mails.append(_invite(request.app.state.settings, tenant, user, doc, signer))  # same link as before: tokens are deterministic
-        session.add(Event(tenant_id=doc.tenant_id, document_id=doc.id, signer_id=signer.id, type="reminded",
-                          data={"user_id": str(user.id)}, **_audit(request)))
-    doc.last_reminder_at = clock.now()
+    mails = await remind_waiting(session, request.app.state.settings, tenant, user, doc, clock.now(),
+                                 {"user_id": str(user.id)}, **_audit(request))
     await session.flush()
     await _commit_then_mail(session, background, mailer, tenant, mails)
-    return {"reminded": len(waiting)}
+    return {"reminded": len(mails)}
 
 
 @router.post("/api/documents/{document_id}/cancel")

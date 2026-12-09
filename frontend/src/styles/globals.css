@@ -259,3 +259,29 @@ tr:hover .rowact,tr:focus-within .rowact{opacity:1}
 .foot-btns .btn{flex:1}
 .ok-badge{width:56px;height:56px;border-radius:50%;background:#E3F4EB;display:grid;place-items:center;stroke:var(--valide)}
 @media (max-width:480px){.row2{grid-template-columns:1fr}}
+/* Marque (maquettes/marque.html) */
+.brand-grid{display:grid;grid-template-columns:minmax(0,1fr) 380px;gap:28px;align-items:start;max-width:1180px}
+.brand-form{padding:24px;display:grid;gap:22px}
+.brand-form section{display:grid;gap:14px}
+.brand-form section+section{border-top:1px solid var(--trait);padding-top:22px}
+.label{font-weight:600;font-size:.9rem}
+.colors{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.colors button{width:36px;height:36px;border-radius:50%;border:2px solid #fff;box-shadow:0 0 0 1px var(--trait);cursor:pointer}
+.colors button[aria-pressed="true"]{box-shadow:0 0 0 2px var(--graphite)}
+.colors input[type=color]{width:44px;height:36px;border:1px solid var(--trait);border-radius:8px;background:#fff;padding:3px;cursor:pointer}
+.colors .hex{width:110px;font-family:ui-monospace,monospace;text-transform:uppercase}
+.warn{font-size:.85rem;color:var(--alerte);background:#FBEFE6;border-radius:6px;padding:8px 10px}
+.logo-up{display:flex;align-items:center;gap:16px}
+.pv{position:sticky;top:20px;display:grid;gap:14px}
+.pv h2{font-size:1rem}
+.phone{width:300px;margin:0 auto;border:10px solid var(--graphite);border-radius:36px;overflow:hidden;background:#E9EBF1;height:420px;position:relative}
+.phone .hd{background:#fff;padding:12px 14px;display:flex;align-items:center;gap:8px;font-weight:800;letter-spacing:-.03em;font-size:.92rem;border-bottom:1px solid var(--trait)}
+.phone .bd{padding:14px;display:grid;gap:10px}
+.phone .card{background:#fff;border-radius:10px;padding:12px;font-size:.8rem}
+.phone .card b{display:block;font-size:1rem;margin-top:4px}
+.phone .act{position:absolute;left:0;right:0;bottom:0;background:#fff;padding:10px;display:flex;gap:6px}
+.phone .act .btn{flex:1;padding:9px;font-size:.8rem}
+.mail{background:#fff;border:1px solid var(--trait);border-radius:10px;overflow:hidden;font-size:.85rem}
+.mail .mt{background:var(--brand);color:#fff;padding:12px 14px;font-weight:700;display:flex;gap:8px;align-items:center}
+.mail .mb{padding:14px;display:grid;justify-items:start}
+@media (max-width:1100px){.brand-grid{grid-template-columns:1fr}.pv{position:static}}

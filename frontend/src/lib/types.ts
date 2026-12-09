@@ -15,3 +15,4 @@ export type DocDetail = { id: string; ref: string; title: string; status: string
   placement: string; sequential: boolean; initials_each_page: boolean; message: string; expires_at: string | null; created_by: string;
   created_at: string; sent_at: string | null; completed_at: string | null; deleted_at: string | null; retention_until: string | null;
   signers: DocSigner[]; versions: DocVersion[]; events: DocEvent[] };
+export type Folder = { id: string; name: string; parent_id: string | null };

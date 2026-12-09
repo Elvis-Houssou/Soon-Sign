@@ -8,8 +8,11 @@ export function proxy(request: NextRequest) {
   const kind = hostKind(request.headers.get("host") ?? "", process.env.SS_PLATFORM_DOMAIN ?? "soonsign.ci").kind;
   const url = request.nextUrl.clone();
   url.pathname = PREFIX[kind] + (url.pathname === "/" ? "" : url.pathname);
-  return NextResponse.rewrite(url);
+  // The public path, for the login redirect of server layouts (they cannot read the URL otherwise).
+  const headers = new Headers(request.headers);
+  headers.set("x-ss-path", request.nextUrl.pathname + request.nextUrl.search);
+  return NextResponse.rewrite(url, { request: { headers } });
 }
 
 // /api is excluded so uploads are streamed by the route handler, never buffered (and truncated) by the proxy.
-export const config = { matcher: ["/((?!api/|_next/|favicon.ico|.*\.[a-z0-9]+$).*)"] };
+export const config = { matcher: ["/((?!api/|_next/|favicon.ico|.*\\.[a-z0-9]+$).*)"] };

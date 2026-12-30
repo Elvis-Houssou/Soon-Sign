@@ -112,6 +112,32 @@ async def _validate(p: SignIn) -> tuple[str, str, bytes | None, str | None]:
     return full_name, place, png, None
 
 
+async def check_code(session: AsyncSession, signer: Signer, code: str | None, settings: Settings) -> None:
+    """Email code typed at opening; once right, it is spent (the browser keeps the proof)."""
+    await _locked(session, signer)
+    await _check_otp(session, signer, code, settings)
+    signer.otp_hash = None
+
+
+async def check_phone(session: AsyncSession, signer: Signer, doc: Document, typed: str | None) -> None:
+    """Link signer: the number typed must be the one the sender entered. MAX_PHONE_ATTEMPTS, then blocked until
+    the sender sends a reminder."""
+    from app.models import User
+    from app.services.verify import MAX_PHONE_ATTEMPTS, phone_matches
+
+    await _locked(session, signer)
+    if signer.verify_attempts >= MAX_PHONE_ATTEMPTS:
+        sender = await session.get(User, doc.created_by)
+        raise HTTPException(429, f"Trop d'essais. Demandez à {sender.full_name} de vous renvoyer le lien.")
+    if phone_matches(signer, typed):
+        return
+    signer.verify_attempts += 1
+    left = MAX_PHONE_ATTEMPTS - signer.verify_attempts
+    await session.commit()  # the failed attempt must outlive the rollback of this error response
+    raise HTTPException(400, "Ce numéro ne correspond pas à celui indiqué par l'expéditeur. "
+                        + (f"Il vous reste {left} essai{'s' if left > 1 else ''}." if left else "Plus aucun essai possible."))
+
+
 async def _check_otp(session: AsyncSession, signer: Signer, code: str | None, settings: Settings) -> None:
     if signer.otp_hash is None:
         raise HTTPException(400, "Demandez d'abord un code")
@@ -144,7 +170,7 @@ async def request_otp(session: AsyncSession, signer: Signer, settings: Settings,
     code = f"{secrets.randbelow(10**6):06d}"
     signer.otp_hash, signer.otp_expires_at, signer.otp_attempts = otp_hash(settings, code), now + ttl, 0
     session.add(Event(tenant_id=doc.tenant_id, document_id=doc.id, signer_id=signer.id, type="otp_sent", ip=ip,
-                      user_agent=ua, created_at=now, data={"email": mask_email(signer.email)}))  # clock time, so the 24 h cap follows clock.now()
+                      user_agent=ua, created_at=now, data={"email": mask_email(signer.email or "")}))  # clock time, so the 24 h cap follows clock.now()
     await session.flush()
     return code
 
@@ -152,11 +178,7 @@ async def request_otp(session: AsyncSession, signer: Signer, settings: Settings,
 async def sign(session: AsyncSession, signer: Signer, payload: SignIn, ip: str | None, ua: str | None, *,
                storage: Storage, settings: Settings) -> Document:
     full_name, place, png, typed = await _validate(payload)
-    doc = await _locked(session, signer)
-    if doc.signature_level == "advanced":
-        await _check_otp(session, signer, payload.otp, settings)
-        session.add(Event(tenant_id=doc.tenant_id, document_id=doc.id, signer_id=signer.id, type="otp_verified",
-                          ip=ip, user_agent=ua, created_at=clock.now(), data={"email": mask_email(signer.email)}))
+    doc = await _locked(session, signer)  # identity (advanced level) is checked by the route, at opening
 
     signers = list((await session.execute(select(Signer).where(
         Signer.document_id == doc.id, Signer.role == "signer").order_by(Signer.position))).scalars())

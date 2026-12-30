@@ -1,16 +1,16 @@
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import Response
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlalchemy import any_, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app import clock
 from app.mailer import Mailer, get_mailer, render
-from app.models import Document, Event, Signer, Tenant, User
+from app.models import Document, DocumentVersion, Event, Signer, Tenant, User
 from app.routers.documents import Mail, _audit, _commit_then_mail, _invite
 from app.security import hash_token
-from app.services import signing
+from app.services import signing, verify
 from app.services.certificate import mask_email
 from app.storage import Storage, get_storage
 from app.tenancy import current_tenant, logo_url, TENANT_DB
@@ -22,13 +22,25 @@ DEAD = {"cancelled": "Ce document a été annulé", "expired": "Ce document a ex
         "refused": "Ce document a été refusé", "completed": "Ce document a déjà été signé par tous les signataires"}
 
 
-async def _target(token: str, session: AsyncSession = TENANT_DB) -> tuple[Signer, Document]:
+async def _row(token: str, session: AsyncSession) -> tuple[Signer, Document]:
     q = (select(Signer, Document).join(Document, Document.id == Signer.document_id)
          .where(Signer.token_hash == hash_token(token), Document.deleted_at.is_(None)))
     row = (await session.execute(q)).one_or_none()
     if row is None or row[0].role != "signer":  # RLS already hides other tenants' signers
         raise HTTPException(404, "Lien invalide")
-    signer, doc = row
+    return row[0], row[1]
+
+
+async def _reader(token: str, session: AsyncSession = TENANT_DB) -> tuple[Signer, Document]:
+    """Reading only: also a signer who has signed (an acknowledgement of receipt is read after signing)."""
+    signer, doc = await _row(token, session)
+    if signer.status == "signed" and doc.status in ("sent", "completed"):
+        return signer, doc
+    return await _target(token, session)
+
+
+async def _target(token: str, session: AsyncSession = TENANT_DB) -> tuple[Signer, Document]:
+    signer, doc = await _row(token, session)
     if signer.status == "signed":
         raise HTTPException(410, "Vous avez déjà signé ce document")
     if doc.status in DEAD:
@@ -40,13 +52,35 @@ async def _target(token: str, session: AsyncSession = TENANT_DB) -> tuple[Signer
     return signer, doc
 
 
+def _is_verified(request: Request, signer: Signer, doc: Document) -> bool:
+    cookie = request.cookies.get(verify.cookie_name(signer.id))
+    return not verify.required(doc) or verify.cookie_ok(request.app.state.settings, signer.id, cookie)
+
+
+def _require_verified(request: Request, signer: Signer, doc: Document) -> None:
+    # A forwarded link shows nothing of the document until its recipient proves who they are.
+    if not _is_verified(request, signer, doc):
+        raise HTTPException(403, "Vérifiez d'abord votre identité")
+
+
+async def _verified_reader(request: Request, target: tuple[Signer, Document] = Depends(_reader)) -> tuple[Signer, Document]:
+    _require_verified(request, *target)
+    return target
+
+
+async def _verified_target(request: Request, target: tuple[Signer, Document] = Depends(_target)) -> tuple[Signer, Document]:
+    _require_verified(request, *target)
+    return target
+
+
 @router.get("")
-async def details(request: Request, target: tuple[Signer, Document] = Depends(_target),
+async def details(request: Request, target: tuple[Signer, Document] = Depends(_reader),
                   tenant: Tenant = Depends(current_tenant), session: AsyncSession = TENANT_DB) -> dict:
     signer, doc = target
-    # conditional update: concurrent first opens record a single 'opened' event
-    opened = (await session.execute(update(Signer).where(Signer.id == signer.id, Signer.status == "notified")
-                                    .values(status="opened").returning(Signer.id))).first()
+    verified = _is_verified(request, signer, doc)
+    # conditional update: concurrent first opens record a single 'opened' event; not before verification
+    opened = verified and (await session.execute(update(Signer).where(Signer.id == signer.id, Signer.status == "notified")
+                                                 .values(status="opened").returning(Signer.id))).first()
     if opened:
         session.add(Event(tenant_id=doc.tenant_id, document_id=doc.id, signer_id=signer.id, type="opened",
                           **_audit(request)))
@@ -54,9 +88,13 @@ async def details(request: Request, target: tuple[Signer, Document] = Depends(_t
     sender = await session.get(User, doc.created_by)
     await session.flush()
     return {
-        "document": {"title": doc.title, "ref": doc.ref, "page_count": version.page_count,
-                     "expires_at": doc.expires_at, "signature_level": doc.signature_level},
-        "signer": {"full_name": signer.full_name, "email_masked": mask_email(signer.email)},
+        "document": {"title": doc.title, "ref": doc.ref, "page_count": version.page_count if verified else None,
+                     "expires_at": doc.expires_at, "signature_level": doc.signature_level, "mode": doc.mode,
+                     "status": doc.status},
+        "signer": {"full_name": signer.full_name, "email_masked": mask_email(signer.email) if signer.email else None,
+                   "status": signer.status, "channel": signer.channel},
+        "verification": {"required": not verified, "method": verify.method_for(signer),
+                         "target": verify.target_masked(signer)},
         "sender": {"full_name": sender.full_name},
         "tenant": {"app_name": tenant.app_name, "color": tenant.color, "mono": tenant.mono,
                    "logo_url": logo_url(tenant)},
@@ -64,10 +102,14 @@ async def details(request: Request, target: tuple[Signer, Document] = Depends(_t
 
 
 @router.get("/pdf")
-async def pdf(target: tuple[Signer, Document] = Depends(_target), session: AsyncSession = TENANT_DB,
+async def pdf(target: tuple[Signer, Document] = Depends(_verified_reader), session: AsyncSession = TENANT_DB,
               storage: Storage = Depends(get_storage)) -> Response:
     _, doc = target
-    version = await signing.latest_version(session, doc.id)
+    if doc.status == "completed":  # the signer's own copy: the sealed version
+        version = (await session.execute(select(DocumentVersion).where(
+            DocumentVersion.document_id == doc.id, DocumentVersion.kind == "final"))).scalar_one()
+    else:
+        version = await signing.latest_version(session, doc.id)
     data = await run_in_threadpool(storage.get, version.storage_key)
     return Response(data, media_type="application/pdf", headers={"Content-Disposition": f'inline; filename="{doc.ref}.pdf"'})
 
@@ -77,7 +119,7 @@ class ViewedIn(BaseModel):
 
 
 @router.post("/viewed", status_code=204)
-async def viewed(body: ViewedIn, request: Request, target: tuple[Signer, Document] = Depends(_target),
+async def viewed(body: ViewedIn, request: Request, target: tuple[Signer, Document] = Depends(_verified_target),
                  session: AsyncSession = TENANT_DB) -> None:
     signer, doc = target
     if not 1 <= body.page <= (await signing.latest_version(session, doc.id)).page_count:
@@ -98,6 +140,8 @@ async def otp(request: Request, background: BackgroundTasks, target: tuple[Signe
               mailer: Mailer = Depends(get_mailer)) -> None:
     signer, doc = target
     settings = request.app.state.settings
+    if verify.method_for(signer) != "email_code":
+        raise HTTPException(400, "Ce document ne nécessite pas de code")
     audit = _audit(request)
     code = await signing.request_otp(session, signer, settings, audit["ip"], audit["user_agent"])
     html = render("otp", tenant=tenant, code=code, full_name=signer.full_name, title=doc.title,
@@ -106,9 +150,36 @@ async def otp(request: Request, background: BackgroundTasks, target: tuple[Signe
                             [(signer.email, f"{tenant.app_name} : votre code de signature", html)])
 
 
+class VerifyIn(BaseModel):
+    code: str | None = Field(None, max_length=12)
+    phone: str | None = Field(None, max_length=40)
+
+
+@router.post("/verify", status_code=204)
+async def verify_identity(body: VerifyIn, request: Request, target: tuple[Signer, Document] = Depends(_target),
+                          session: AsyncSession = TENANT_DB) -> Response:
+    signer, doc = target
+    settings = request.app.state.settings
+    if not verify.required(doc):
+        raise HTTPException(400, "Ce document ne nécessite pas de vérification")
+    method = verify.method_for(signer)
+    if method == "email_code":
+        await signing.check_code(session, signer, body.code, settings)
+    else:
+        await signing.check_phone(session, signer, doc, body.phone)
+    session.add(Event(tenant_id=doc.tenant_id, document_id=doc.id, signer_id=signer.id, type="identity_verified",
+                      created_at=clock.now(), data={"method": method, "target": verify.target_masked(signer)},
+                      **_audit(request)))
+    await session.flush()
+    response = Response(status_code=204)
+    response.set_cookie(verify.cookie_name(signer.id), verify.issue_cookie(settings, signer.id),
+                        max_age=verify.COOKIE_HOURS * 3600, httponly=True, secure=True, samesite="lax", path="/api/sign")
+    return response
+
+
 @router.post("/sign")
 async def sign(body: signing.SignIn, request: Request, background: BackgroundTasks,
-               target: tuple[Signer, Document] = Depends(_target), tenant: Tenant = Depends(current_tenant),
+               target: tuple[Signer, Document] = Depends(_verified_target), tenant: Tenant = Depends(current_tenant),
                session: AsyncSession = TENANT_DB, storage: Storage = Depends(get_storage),
                mailer: Mailer = Depends(get_mailer)) -> dict:
     signer, _ = target
@@ -123,13 +194,13 @@ async def sign(body: signing.SignIn, request: Request, background: BackgroundTas
                       render("signed_notice", tenant=tenant, sender=sender.full_name, full_name=name,
                              title=doc.title, ref=doc.ref)))
     nxt = await signing.notify_next(session, doc)
-    if nxt is not None:
-        mails.append(_invite(request.app.state.settings, tenant, sender, doc, nxt))
+    if nxt is not None and (mail := _invite(request.app.state.settings, tenant, sender, doc, nxt)):
+        mails.append(mail)
     if doc.status == "completed":
         files = await signing.final_copies(session, doc, storage)
         everyone = (await session.execute(select(Signer).where(Signer.document_id == doc.id)
                                           .order_by(Signer.position))).scalars()
-        recipients = {s.email.lower(): s.full_name for s in everyone}  # signers and cc
+        recipients = {s.email.lower(): s.full_name for s in everyone if s.email}  # signers and cc; link signers may have none
         recipients.setdefault(sender.email.lower(), sender.full_name)
         mails += [(email, f"« {doc.title} » est signé par tous",
                    render("completed", tenant=tenant, full_name=full_name, title=doc.title, ref=doc.ref), files)
@@ -145,7 +216,7 @@ class RefuseIn(BaseModel):
 
 @router.post("/refuse")
 async def refuse(body: RefuseIn, request: Request, background: BackgroundTasks,
-                 target: tuple[Signer, Document] = Depends(_target), tenant: Tenant = Depends(current_tenant),
+                 target: tuple[Signer, Document] = Depends(_verified_target), tenant: Tenant = Depends(current_tenant),
                  session: AsyncSession = TENANT_DB, mailer: Mailer = Depends(get_mailer)) -> dict:
     signer, _ = target
     audit = _audit(request)

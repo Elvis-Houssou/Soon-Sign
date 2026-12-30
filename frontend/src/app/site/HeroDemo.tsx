@@ -6,6 +6,7 @@ import { useEffect, useRef } from "react";
 /** The one moment of the home page: stamp, then the signature draws itself, then « Signé ». */
 export function HeroDemo() {
   const root = useRef<HTMLDivElement>(null);
+  const tl = useRef<gsap.core.Timeline>(undefined);
 
   function play() {
     const el = root.current;
@@ -14,7 +15,7 @@ export function HeroDemo() {
     const paths = [...el.querySelectorAll<SVGPathElement>(".sig path")];
     paths.forEach((p) => { const l = p.getTotalLength?.() ?? 300; gsap.set(p, { strokeDasharray: l, strokeDashoffset: l }); });
     gsap.set([q(".stamp"), q(".proof"), q(".done")], { clearProps: "all" });
-    return gsap.timeline({ delay: 0.5 })
+    return gsap.timeline({ delay: 1.3 }) // after the page entrance (SiteMotion)
       .from(q(".stamp"), { scale: 1.9, opacity: 0, rotate: -16, duration: 0.35, ease: "power3.in" })
       .to(q(".page"), { x: 2, duration: 0.05, yoyo: true, repeat: 3 })
       .to(paths[0], { strokeDashoffset: 0, duration: 1.1, ease: "power1.inOut" }, "+=0.15")
@@ -23,9 +24,14 @@ export function HeroDemo() {
       .from(q(".done"), { opacity: 0, y: 14, scale: 0.9, duration: 0.4, ease: "back.out(2)" }, "+=0.2");
   }
 
+  function replay() {
+    tl.current?.progress(1).kill(); // only this demo: the page's scroll reveals keep running
+    tl.current = play();
+  }
+
   useEffect(() => {
-    const tl = play();
-    return () => { tl?.kill(); };
+    tl.current = play();
+    return () => { tl.current?.kill(); };
   }, []);
 
   return (
@@ -45,7 +51,7 @@ export function HeroDemo() {
         </div>
       </div>
       <div className="done"><i><svg viewBox="0 0 24 24" fill="none" strokeWidth={3} strokeLinecap="round" strokeLinejoin="round"><path d="M5 12.5l4.5 4.5L19 7" /></svg></i>Signé en 3 minutes</div>
-      <button className="btn quiet replay" type="button" onClick={() => { gsap.killTweensOf("*"); play(); }}>Rejouer</button>
+      <button className="btn quiet replay" type="button" onClick={replay}>Rejouer</button>
     </div>
   );
 }

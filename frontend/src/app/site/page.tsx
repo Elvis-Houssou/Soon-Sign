@@ -1,6 +1,7 @@
 import { Icon } from "@/components/Icon";
 import { SoonSymbol } from "@/components/Logo";
 import { HeroDemo } from "./HeroDemo";
+import { SiteMotion } from "./SiteMotion";
 import { WhiteLabel } from "./WhiteLabel";
 
 const PLANS = [
@@ -26,11 +27,16 @@ export default function Site() {
   const contact = process.env.NEXT_PUBLIC_CONTACT_EMAIL;
   return (
     <div className="site">
-      <div className="wrap">
-        <header className="nav-top">
+      <SiteMotion />
+      <noscript><style>{".site *{visibility:visible!important}"}</style></noscript>
+      <div className="nav-bar">
+        <header className="wrap nav-top">
           <a className="brand" href="#"><SoonSymbol size={36} />soon sign</a>
           <nav aria-label="Sections"><a href="#comment">Comment ça marche</a><a href="#preuve">La preuve</a><a href="#tarifs">Tarifs</a><a className="btn" href="#demo">Demander une démo</a></nav>
         </header>
+        <div className="scroll-progress" aria-hidden="true" />
+      </div>
+      <div className="wrap">
         <section className="hero">
           <div>
             <h1>Faites signer vos documents, même depuis un téléphone.</h1>

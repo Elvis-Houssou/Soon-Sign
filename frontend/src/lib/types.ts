@@ -10,7 +10,7 @@ export type Stats = { pending: number; completed_this_month: number; avg_sign_mi
 export type CreatedDoc = { id: string; ref: string; title: string; status: string; page_count: number };
 export type DocSigner = { id: string; position: number; full_name: string; email: string | null; phone: string | null; role: string;
   status: string; signed_at: string | null; refuse_reason: string | null; pages_viewed: number[]; channel: "email" | "link";
-  opened_at: string | null; sign_url: string | null };
+  opened_at: string | null; sign_url: string | null; verify_blocked: boolean };
 export type DocVersion = { id: string; seq: number; kind: string; label: string; sha256: string; created_at: string };
 export type DocEvent = { id: string; type: string; signer_id: string | null; ip: string | null; user_agent: string | null;
   data: Record<string, unknown>; created_at: string };

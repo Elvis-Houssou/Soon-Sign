@@ -115,6 +115,13 @@ export function Detail({ id, isAdmin }: { id: string; isAdmin: boolean }) {
                     <div className="small muted">{[s.email, s.channel === "link" ? `${s.phone} (lien WhatsApp)` : null].filter(Boolean).join(" · ")}
                       {s.role === "cc" ? " · reçoit une copie" : ""}</div>
                     {s.refuse_reason && <div className="small">Motif : « {s.refuse_reason} »</div>}
+                    {s.verify_blocked && (
+                      <div className="small" style={{ color: "var(--refus)", marginTop: 4 }}>
+                        Lien bloqué : 5 numéros incorrects saisis.{" "}
+                        {doc.can_edit && <button type="button" className="btn ghost small" disabled={busy}
+                          onClick={() => act(() => api(`/api/documents/${id}/signers/${s.id}/unblock`, { method: "POST" }), "Lien débloqué")}>Débloquer</button>}
+                      </div>
+                    )}
                     {s.sign_url && (
                       <div className="row" style={{ gap: 6, marginTop: 6 }}>
                         <button type="button" className="btn ghost small" onClick={() => navigator.clipboard.writeText(s.sign_url!)

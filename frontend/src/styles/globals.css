@@ -108,9 +108,28 @@ h3{font-size:1rem;font-weight:600}
 .error{color:var(--refus);font-size:.88rem}
 .stack{display:grid;gap:14px}
 .row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
-dialog{border:0;border-radius:10px;padding:0;max-width:min(480px,calc(100% - 32px));box-shadow:0 24px 60px -20px rgba(23,26,38,.45)}
+/* the reset above drops the UA margin:auto that centres a modal <dialog>; restore it */
+dialog{border:0;border-radius:14px;padding:0;margin:auto;width:min(520px,calc(100% - 32px));max-width:none;max-height:calc(100dvh - 48px);overflow-y:auto;overscroll-behavior:contain;background:var(--blanc);color:inherit;box-shadow:0 24px 60px -20px rgba(23,26,38,.45)}
+dialog[open]{animation:dlg-in .18s ease-out}
 dialog::backdrop{background:rgba(23,26,38,.45)}
+html:has(dialog[open]){overflow:hidden}
 dialog .dlg{padding:24px;display:grid;gap:16px}
+dialog .dlg{position:relative}
+dialog .dlg h2{font-size:1.15rem}
+dialog .grab{display:none}
+.sr-close{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.sr-close:focus-visible{width:auto;height:auto;clip-path:none;top:12px;right:12px;padding:6px 10px;border-radius:8px;background:var(--trait-2);border:0;font:inherit;font-size:.85rem}
+@keyframes dlg-in{from{opacity:0;transform:translateY(8px) scale(.98)}}
+/* phones: bottom drawer */
+@media (max-width:560px){
+  dialog{margin:auto 0 0;width:100%;max-height:92dvh;border-radius:18px 18px 0 0;box-shadow:0 -12px 40px -16px rgba(23,26,38,.4)}
+  dialog[open]{animation:drawer-in .24s cubic-bezier(.2,.8,.2,1)}
+  dialog .dlg{padding:0 18px calc(20px + env(safe-area-inset-bottom))}
+  dialog .grab{display:grid;place-items:center;height:26px;margin:0 -18px -6px;cursor:grab;touch-action:none}
+  dialog .grab span{width:40px;height:5px;border-radius:3px;background:var(--trait)}
+}
+@keyframes drawer-in{from{transform:translateY(100%)}}
+@media (prefers-reduced-motion:reduce){dialog[open]{animation:none}}
 /* Connexion (maquettes/connexion.html) */
 .split{display:grid;grid-template-columns:1fr 1fr;min-height:100vh}
 .brandside{background:var(--brand);color:#fff;padding:48px;display:flex;flex-direction:column;justify-content:space-between;position:relative;overflow:hidden}
@@ -128,7 +147,8 @@ dialog .dlg{padding:24px;display:grid;gap:16px}
 /* Tableau de bord (maquettes/tableau-de-bord.html) */
 .facts{display:flex;flex-wrap:wrap;gap:10px 28px;margin:-8px 0 24px;color:var(--gris)}
 .facts b{color:var(--graphite);font-size:1.05rem}
-.filters{display:flex;gap:4px;border-bottom:1px solid var(--trait);overflow-x:auto;align-items:center}
+.filters{display:flex;flex-wrap:wrap;gap:4px;border-bottom:1px solid var(--trait);align-items:center}
+.filters [role="tablist"]{overflow-x:auto;min-width:0;max-width:100%}
 .filters button{border:0;background:none;padding:12px 14px;font-weight:600;color:var(--gris);border-bottom:2px solid transparent;cursor:pointer;white-space:nowrap}
 .filters button[aria-selected="true"]{color:var(--graphite);border-color:var(--brand)}
 .filters .search{margin-left:auto;padding:6px 10px}
@@ -162,7 +182,7 @@ tr:hover .rowact,tr:focus-within .rowact{opacity:1}
 .pagegrid li{display:grid;gap:6px;justify-items:center}
 .pagegrid canvas{border-radius:3px;box-shadow:0 1px 2px rgba(23,26,38,.08),0 8px 20px -12px rgba(23,26,38,.3)}
 @media (max-width:900px){.choose{grid-template-columns:1fr}}
-.signer{display:grid;grid-template-columns:28px 1.1fr 1.3fr 1fr 150px auto;gap:10px;align-items:center;padding:12px 16px;border-bottom:1px solid var(--trait-2)}
+.signer{display:grid;grid-template-columns:28px 1.1fr 1.3fr 1fr 150px 150px auto;gap:10px;align-items:center;padding:12px 16px;border-bottom:1px solid var(--trait-2)}
 .signer .num{width:26px;height:26px;border-radius:50%;background:var(--brand-soft);color:var(--brand);display:grid;place-items:center;font-weight:700;font-size:.8rem}
 .seg{display:inline-flex;background:var(--papier);border-radius:8px;padding:4px;gap:2px}
 .seg button{border:0;background:none;padding:8px 14px;border-radius:6px;font-weight:600;color:var(--gris);cursor:pointer}
@@ -170,6 +190,14 @@ tr:hover .rowact,tr:focus-within .rowact{opacity:1}
 .opts{display:grid;grid-template-columns:1fr 1fr;gap:20px}
 .opt{padding:18px}
 .opt .seg{margin-top:12px}
+.modes{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-top:12px}
+.mode{display:grid;gap:4px;text-align:left;padding:14px;border:1.5px solid var(--trait);border-radius:var(--r);background:var(--blanc);cursor:pointer;font:inherit;color:var(--graphite)}
+.mode[aria-checked="true"]{border-color:var(--brand);background:var(--brand-soft)}
+.mode:focus-visible{outline:2px solid var(--brand);outline-offset:2px}
+.opt summary{cursor:pointer}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+.chip{display:inline-flex;align-items:center;gap:6px;padding:6px 12px;border:1px solid var(--trait);border-radius:999px;cursor:pointer}
+.chip:has(input:checked){border-color:var(--brand);background:var(--brand-soft);color:var(--brand)}
 .place{display:grid;grid-template-columns:320px 1fr;gap:24px;align-items:start}
 .radio{display:flex;gap:12px;align-items:flex-start;padding:16px;border:1.5px solid var(--trait);border-radius:10px;background:#fff;cursor:pointer;margin-bottom:10px}
 .radio:has(input:checked){border-color:var(--brand);background:var(--brand-soft)}
@@ -182,7 +210,7 @@ tr:hover .rowact,tr:focus-within .rowact{opacity:1}
 .recap .panel{padding:20px;display:grid;gap:14px;align-content:start}
 .linkbox{display:flex;gap:8px}
 .linkbox .input{font-size:.85rem;color:var(--gris)}
-@media (max-width:900px){.opts,.place,.recap{grid-template-columns:1fr}.signer{grid-template-columns:28px 1fr auto}.signer .wide{grid-column:2/3}}
+@media (max-width:900px){.opts,.place,.recap,.modes{grid-template-columns:1fr}.signer{grid-template-columns:28px 1fr auto}.signer .wide{grid-column:2/3}}
 /* Détail d'un document (panneau de maquettes/coffre-fort.html) */
 .btn.danger{background:var(--refus);border-color:var(--refus);color:#fff}
 .btn.ghost.danger{background:#fff;color:var(--refus)}
@@ -223,6 +251,15 @@ tr:hover .rowact,tr:focus-within .rowact{opacity:1}
 @media (max-width:760px){.vault{grid-template-columns:1fr}}
 /* Page du signataire (maquettes/signataire.html, mobile d'abord) */
 .signer-page{background:#E9EBF1;min-height:100dvh}
+.dots{display:inline-flex;align-items:center;gap:5px}
+.dot{width:10px;height:10px;border-radius:50%;background:var(--trait);flex:none}
+.dot.signed{background:var(--valide)}
+.dot.opened{background:var(--alerte)}
+.dot.refused{background:var(--refus)}
+.dots>span[aria-hidden]{margin-left:4px}
+.tag{display:inline-block;margin-left:8px;padding:1px 8px;border-radius:999px;background:var(--brand-soft);color:var(--brand);font-size:.75rem;font-weight:600}
+.received{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:0 0 16px;padding:12px 16px;border-radius:10px;background:var(--brand-soft);color:var(--brand);font-weight:600}
+.received .btn{margin-left:auto}
 .hdr{background:#fff;border-bottom:1px solid var(--trait);padding:12px 18px;display:flex;align-items:center;justify-content:space-between;gap:12px;position:sticky;top:0;z-index:5}
 .hdr .brandname{display:flex;align-items:center;gap:10px;font-weight:800;letter-spacing:-.03em}
 .secure{display:flex;align-items:center;gap:6px;color:var(--valide);font-size:.82rem;font-weight:600}
@@ -238,7 +275,7 @@ tr:hover .rowact,tr:focus-within .rowact{opacity:1}
 .actions .in{max-width:720px;margin:0 auto;display:flex;align-items:center;gap:10px;flex-wrap:wrap}
 .actions .txt{flex:1 1 220px;font-size:.88rem;color:var(--gris)}
 .actions .btns{display:flex;gap:8px;flex:1 1 auto;justify-content:flex-end}
-@media (max-width:560px){.actions .txt{display:none}.actions .btns .btn{flex:1;padding-inline:10px}.actions .btns .quiet{flex:0}}
+@media (max-width:560px){.actions .txt:not(.keep){display:none}.actions .txt.keep{flex-basis:100%;margin:0}.actions .btns .btn{flex:1;padding-inline:10px}.actions .btns .quiet{flex:0}}
 .approve{display:flex;gap:12px;align-items:flex-start;border:1.5px solid var(--trait);border-radius:10px;padding:14px;cursor:pointer}
 .approve:has(input:checked){border-color:var(--tampon);background:#F7F2FC}
 .approve input{width:20px;height:20px;accent-color:var(--tampon);margin-top:2px;flex:none}

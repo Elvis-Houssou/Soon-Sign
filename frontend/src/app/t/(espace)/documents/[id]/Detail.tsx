@@ -13,6 +13,8 @@ import { Journal } from "./Journal";
 type Confirm = { title: string; text: string; label: string; run: () => Promise<void> } | null;
 
 const download = (id: string) => `/api/versions/${id}/download`;
+const MODE = { approval: "Lu et approuvé", read_required: "Lu et approuvé, lecture complète obligatoire", receipt: "Accusé de réception" };
+type Colleague = { id: string; full_name: string };
 
 export function Detail({ id, isAdmin }: { id: string; isAdmin: boolean }) {
   const router = useRouter();
@@ -20,6 +22,7 @@ export function Detail({ id, isAdmin }: { id: string; isAdmin: boolean }) {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [confirm, setConfirm] = useState<Confirm>(null);
+  const [colleagues, setColleagues] = useState<Colleague[] | null>(null);
 
   const load = useCallback(() => api<DocDetail>(`/api/documents/${id}`).then(setDoc, (e) => setError(messageOf(e))), [id]);
   useEffect(() => { load(); }, [load]);
@@ -55,7 +58,7 @@ export function Detail({ id, isAdmin }: { id: string; isAdmin: boolean }) {
             {trashed && <> <Badge label={st.label} cls={st.cls} /></>}
           </p>
         </div>
-        <div className="row">
+        {doc.can_edit && <div className="row">
           {!trashed && doc.status === "sent" && <>
             <button type="button" className="btn" disabled={busy} onClick={() => act(() => api(`/api/documents/${id}/remind`, { method: "POST" }), "Relance envoyée")}>Relancer</button>
             <button type="button" className="btn ghost" disabled={busy} onClick={() => setConfirm({
@@ -84,8 +87,9 @@ export function Detail({ id, isAdmin }: { id: string; isAdmin: boolean }) {
               })}>Supprimer définitivement</button>
             )}
           </>}
-        </div>
+        </div>}
       </div>
+      {!doc.can_edit && <p className="hint" style={{ marginTop: -8, marginBottom: 16 }}>Vous suivez ce document. Seul son expéditeur peut le relancer ou le modifier.</p>}
 
       <div className="detail-grid">
         <div className="stack">
@@ -108,16 +112,56 @@ export function Detail({ id, isAdmin }: { id: string; isAdmin: boolean }) {
                 <li key={s.id}>
                   <div>
                     <b>{s.full_name}</b>
-                    <div className="small muted">{s.email}{s.role === "cc" ? " · reçoit une copie" : ""}</div>
+                    <div className="small muted">{[s.email, s.channel === "link" ? `${s.phone} (lien WhatsApp)` : null].filter(Boolean).join(" · ")}
+                      {s.role === "cc" ? " · reçoit une copie" : ""}</div>
                     {s.refuse_reason && <div className="small">Motif : « {s.refuse_reason} »</div>}
+                    {s.verify_blocked && (
+                      <div className="small" style={{ color: "var(--refus)", marginTop: 4 }}>
+                        Lien bloqué : 5 numéros incorrects saisis.{" "}
+                        {doc.can_edit && <button type="button" className="btn ghost small" disabled={busy}
+                          onClick={() => act(() => api(`/api/documents/${id}/signers/${s.id}/unblock`, { method: "POST" }), "Lien débloqué")}>Débloquer</button>}
+                      </div>
+                    )}
+                    {s.sign_url && (
+                      <div className="row" style={{ gap: 6, marginTop: 6 }}>
+                        <button type="button" className="btn ghost small" onClick={() => navigator.clipboard.writeText(s.sign_url!)
+                          .then(() => toast("Lien copié"), () => toast("Copie impossible"))}>Copier le lien</button>
+                        <a className="btn ghost small" target="_blank" rel="noopener noreferrer"
+                          href={`https://wa.me/?text=${encodeURIComponent(`${doc.title} : merci de ${doc.mode === "receipt" ? "confirmer la réception de" : "signer"} ce document ici ${s.sign_url}`)}`}>WhatsApp</a>
+                      </div>
+                    )}
                   </div>
                   <div className="small" style={{ textAlign: "right" }}>
-                    {s.role === "signer" && <div>{s.signed_at ? `Signé le ${formatDateTime(s.signed_at)}` : signerStatusLabel(s.status)}</div>}
+                    {s.role === "signer" && <div>{s.signed_at ? `${doc.mode === "receipt" ? "Reçu" : "Signé"} le ${formatDateTime(s.signed_at)}` : signerStatusLabel(s.status)}</div>}
+                    {s.role === "signer" && s.opened_at && <div className="muted">Vu le {formatDateTime(s.opened_at)}</div>}
                     {s.pages_viewed.length > 0 && <div className="muted">{s.pages_viewed.length} {s.pages_viewed.length > 1 ? "pages lues" : "page lue"}</div>}
                   </div>
                 </li>
               ))}
             </ul>
+          </section>
+          <section className="panel" style={{ padding: 20 }}>
+            <h2>Collègues en suivi</h2>
+            {doc.watchers.length === 0 && <p className="small muted">Personne d&apos;autre ne suit ce document.</p>}
+            <ul className="signers" aria-label="Collègues en suivi">
+              {doc.watchers.map((w) => (
+                <li key={w.id}><b>{w.full_name}</b>
+                  {doc.can_edit && <button type="button" className="btn quiet small" disabled={busy} aria-label={`Retirer ${w.full_name} du suivi`}
+                    onClick={() => act(() => api(`/api/documents/${id}/watchers/${w.id}`, { method: "DELETE" }), "Collègue retiré du suivi")}>Retirer</button>}
+                </li>
+              ))}
+            </ul>
+            {doc.can_edit && !trashed && (colleagues === null
+              ? <button type="button" className="btn ghost small" onClick={() => api<Colleague[]>("/api/colleagues").then(setColleagues, (e) => toast(messageOf(e)))}>
+                  <Icon name="plus" size={16} />Ajouter un collègue</button>
+              : <select className="input" aria-label="Collègue à mettre en suivi" value="" onChange={(e) => {
+                  const uid = e.target.value;
+                  setColleagues(null);
+                  if (uid) act(() => api(`/api/documents/${id}/watchers`, { method: "POST", json: { user_id: uid } }), "Collègue mis en suivi");
+                }}>
+                  <option value="">Choisir un collègue…</option>
+                  {colleagues.filter((c) => !doc.watchers.some((w) => w.id === c.id)).map((c) => <option key={c.id} value={c.id}>{c.full_name}</option>)}
+                </select>)}
           </section>
           <section className="panel" style={{ padding: 20 }}>
             <h2>Journal</h2>
@@ -129,7 +173,8 @@ export function Detail({ id, isAdmin }: { id: string; isAdmin: boolean }) {
             <dt>Créé le</dt><dd>{formatDate(doc.created_at)}</dd>
             {doc.sent_at && <><dt>Envoyé le</dt><dd>{formatDateTime(doc.sent_at)}</dd></>}
             {doc.expires_at && <><dt>À signer avant le</dt><dd>{formatDate(doc.expires_at)}</dd></>}
-            <dt>Niveau</dt><dd>{doc.signature_level === "advanced" ? "Avancée, code par email" : "Simple"}</dd>
+            <dt>Signature</dt><dd>{MODE[doc.mode]}</dd>
+            <dt>Niveau</dt><dd>{doc.signature_level === "advanced" ? "Avancée, identité vérifiée à l'ouverture" : "Simple"}</dd>
           </dl>
           {doc.retention_until && <p className="small muted" style={{ marginTop: 12 }}>Conservé jusqu&apos;au {formatDate(doc.retention_until)}</p>}
           <h3 style={{ marginTop: 18 }}>Versions</h3>

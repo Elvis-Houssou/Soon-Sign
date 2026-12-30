@@ -116,14 +116,15 @@ async def test_mail_failure_is_logged_not_raised(app, member_login, draft_doc, m
     assert [s.status for s in await signers_of(console_session, d)] == ["notified"]
 
 
-async def test_cc_gets_no_link_and_no_email(member_login, draft_doc, outbox, console_session):
+async def test_cc_gets_no_link(member_login, draft_doc, outbox, console_session):
     c = await member_login("lesmetis"); d = await draft_doc(c)
     body = send_body(["a@x.ci"], sequential=False)
     body["signers"].insert(0, {"full_name": "Copie", "email": "cc@x.ci", "role": "cc"})
     r = await c.post(f"/api/documents/{d}/send", json=body)
     assert [(s["full_name"], s["status"], s["sign_url"] is None) for s in r.json()["signers"]] == [
         ("Copie", "pending", True), ("Signataire 1", "notified", False)]
-    assert [m.to for m in outbox] == ["a@x.ci"]
+    assert [m.to for m in outbox] == ["a@x.ci", "cc@x.ci"]  # the cc is told, without any link
+    assert outbox[1].link_token is None
     assert [s.role for s in await signers_of(console_session, d)] == ["cc", "signer"]
 
 
@@ -223,3 +224,89 @@ async def test_cancel(member_login, draft_doc, outbox, console_session):
         ev = (await s.execute(select(Event).where(Event.document_id == uuid.UUID(d), Event.type == "cancelled"))
               ).scalar_one()
     assert ev.user_agent is not None
+
+
+# --- canal, mode, copies, collègues en suivi ---
+
+def _link_signer(**kw):
+    return {"full_name": "Awa Traoré", "phone": "+225 07 01 02 03 04", "role": "signer", "channel": "link", **kw}
+
+
+async def test_link_signer_without_email_gets_no_mail(member_login, draft_doc, outbox, console_session):
+    c = await member_login("lesmetis"); d = await draft_doc(c)
+    r = await c.post(f"/api/documents/{d}/send", json=send_body([], signers=[_link_signer()], sequential=False))
+    assert r.status_code == 200, r.text
+    assert r.json()["signers"][0]["sign_url"].startswith("https://lesmetis.soonsign.ci/s/")
+    assert outbox == []
+    [s] = await signers_of(console_session, d)
+    assert (s.channel, s.email, s.phone, s.status) == ("link", None, "+225 07 01 02 03 04", "notified")
+
+
+async def test_mode_is_saved(member_login, draft_doc, console_session):
+    c = await member_login("lesmetis"); d = await draft_doc(c)
+    assert (await c.post(f"/api/documents/{d}/send", json=send_body(["a@x.ci"], mode="receipt"))).status_code == 200
+    async with console_session() as s:
+        assert (await s.get(Document, uuid.UUID(d))).mode == "receipt"
+
+
+@pytest.mark.parametrize("signers, detail", [
+    ([_link_signer(phone=None)], "Indiquez le numéro de téléphone de Awa Traoré pour lui envoyer le lien"),
+    ([_link_signer(phone="12")], "Numéro de téléphone invalide : 12"),
+    ([_link_signer(), {"full_name": "Copie", "role": "cc"}], "Adresse email invalide : "),
+    ([_link_signer(email="pas-un-email")], "Adresse email invalide : pas-un-email"),
+    ([{"full_name": "Koffi", "role": "signer"}], "Adresse email invalide : "),
+])
+async def test_channel_validation(member_login, draft_doc, outbox, signers, detail):
+    c = await member_login("lesmetis"); d = await draft_doc(c)
+    r = await c.post(f"/api/documents/{d}/send", json=send_body([], signers=signers))
+    assert (r.status_code, r.json()["detail"]) == (422, detail)
+
+
+async def test_link_signers_without_email_are_not_duplicates(member_login, draft_doc):
+    c = await member_login("lesmetis"); d = await draft_doc(c)
+    body = send_body([], signers=[_link_signer(), _link_signer(full_name="Koffi", phone="0708091011")])
+    assert (await c.post(f"/api/documents/{d}/send", json=body)).status_code == 200
+
+
+async def test_cc_is_told_at_send_without_link(member_login, draft_doc, outbox):
+    c = await member_login("lesmetis"); d = await draft_doc(c, "Contrat de travail")
+    body = send_body(["a@x.ci"], sequential=False)
+    body["signers"].append({"full_name": "Responsable RH", "email": "rh@x.ci", "role": "cc"})
+    assert (await c.post(f"/api/documents/{d}/send", json=body)).status_code == 200
+    cc = [m for m in outbox if m.to == "rh@x.ci"]
+    assert len(cc) == 1 and cc[0].link_token is None
+    assert cc[0].subject == "Soon Sign : Collaborateur Test vous a mis en copie de « Contrat de travail »"
+    assert "Signataire 1" in cc[0].html
+
+
+async def test_watchers_are_saved(member_login, draft_doc, make_user, console_session):
+    from app.models import DocumentWatcher
+    c = await member_login("lesmetis"); d = await draft_doc(c)
+    colleague = await make_user(c.tenant, "collegue@lesmetis.ci", None, full_name="Marie Konan")
+    body = send_body(["a@x.ci"], watchers=[str(colleague.id), str(colleague.id)])
+    assert (await c.post(f"/api/documents/{d}/send", json=body)).status_code == 200
+    async with console_session() as s:
+        rows = (await s.execute(select(DocumentWatcher).where(DocumentWatcher.document_id == uuid.UUID(d)))).scalars().all()
+    assert [w.user_id for w in rows] == [colleague.id]
+
+
+async def test_watchers_must_be_active_colleagues(member_login, draft_doc, make_user, console_session):
+    from datetime import UTC, datetime
+    from app.models import User
+    c = await member_login("lesmetis"); d = await draft_doc(c)
+    other = await member_login("autre")
+    gone = await make_user(c.tenant, "parti@lesmetis.ci", None)
+    async with console_session() as s:
+        (await s.get(User, gone.id)).disabled_at = datetime.now(UTC)
+    for bad in (other.user.id, gone.id, c.user.id, uuid.uuid4()):
+        r = await c.post(f"/api/documents/{d}/send", json=send_body(["a@x.ci"], watchers=[str(bad)]))
+        assert (r.status_code, r.json()["detail"]) == (422, "Collègue introuvable ou désactivé")
+
+
+def test_link_origin_for_local_testing():
+    from app.config import Settings
+    from app.models import Tenant
+    from app.routers.auth import _link
+    t = Tenant(slug="emetis")
+    assert _link(Settings(), t, "s", "tok") == "https://emetis.soonsign.ci/s/tok"
+    assert _link(Settings(link_origin="http://{slug}.localhost:3000"), t, "s", "tok") == "http://emetis.localhost:3000/s/tok"

@@ -9,9 +9,9 @@ vi.mock("@/components/PdfPage", () => ({ PdfPage: ({ page }: { page: number }) =
 const draft = (): Draft => ({
   ...emptyDraft(),
   signers: [
-    { key: "a", full_name: "Awa", email: "a@x.ci", phone: "", role: "signer" },
-    { key: "b", full_name: "Koffi", email: "k@x.ci", phone: "", role: "signer" },
-    { key: "c", full_name: "Copie", email: "c@x.ci", phone: "", role: "cc" },
+    { key: "a", full_name: "Awa", email: "a@x.ci", phone: "", role: "signer", channel: "email" },
+    { key: "b", full_name: "Koffi", email: "k@x.ci", phone: "", role: "signer", channel: "email" },
+    { key: "c", full_name: "Copie", email: "c@x.ci", phone: "", role: "cc", channel: "email" },
   ],
 });
 

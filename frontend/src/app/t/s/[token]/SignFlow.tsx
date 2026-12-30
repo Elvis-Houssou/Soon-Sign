@@ -12,14 +12,18 @@ import { loadPdf, type PDFDocumentProxy } from "@/lib/pdf";
 import type { Brand } from "@/lib/types";
 import { imageToB64, SignaturePad } from "./SignaturePad";
 
+type DocMode = "approval" | "read_required" | "receipt";
 type Details = {
-  document: { title: string; ref: string; page_count: number; expires_at: string | null; signature_level: "simple" | "advanced" };
-  signer: { full_name: string; email_masked: string };
+  document: { title: string; ref: string; page_count: number | null; expires_at: string | null; signature_level: "simple" | "advanced";
+    mode: DocMode; status: string };
+  signer: { full_name: string; email_masked: string | null; status: string; channel: "email" | "link" };
+  verification: { required: boolean; method: "email_code" | "phone_match"; target: string };
   sender: { full_name: string };
   tenant: Brand;
 };
 type Mode = "draw" | "type" | "import";
-type End = { title: string; text?: string; ok?: boolean };
+type End = { title: string; text?: string; ok?: boolean; download?: string };
+const APPROVE = { approval: "Lu et approuvé", read_required: "Lu et approuvé", receipt: "J'ai bien reçu ce document" } as const;
 
 const ZOOMS = [1, 1.5, 2];
 const reduced = () => typeof window !== "undefined" && !!window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
@@ -34,6 +38,7 @@ export function SignFlow({ token }: { token: string }) {
   const [zoom, setZoom] = useState(0);
   const [baseW, setBaseW] = useState(680);
   const [sheet, setSheet] = useState<"sign" | "refuse" | null>(null);
+  const [justSigned, setJustSigned] = useState(false);
   const seen = useRef(new Set<number>());
 
   const [pdfFailed, setPdfFailed] = useState(false);
@@ -48,44 +53,62 @@ export function SignFlow({ token }: { token: string }) {
     api<Details>(base).then(setD, fail);
   }, [base]);
 
+  const locked = !d || d.verification.required;
   useEffect(() => {
-    if (!d) return;
+    if (locked) return;
     loadPdf(`${base}/pdf`).then(setPdf, () => setPdfFailed(true));
-  }, [d, base, attempt]);
+  }, [locked, base, attempt, justSigned]);
 
   // A failed PDF may mean the link died meanwhile: ask the API first, so a 410 shows the end screen.
   const retryPdf = () => api(base).then(() => { setPdfFailed(false); setAttempt((a) => a + 1); }, fail);
 
   const n = d?.document.page_count ?? 0;
+  // Already signed (back on the link later, or a receipt just acknowledged): reading only.
+  const done = justSigned || d?.signer.status === "signed";
 
   // A page counts as read once it has been on screen for a second; each is reported once.
   useEffect(() => {
     if (!n || end) return;
     const timers = new Map<number, ReturnType<typeof setTimeout>>();
+    const ratios = new Map<number, number>();
     const io = new IntersectionObserver((entries) => {
+      for (const e of entries) ratios.set(Number((e.target as HTMLElement).dataset.page), e.isIntersecting ? e.intersectionRatio : 0);
+      // the current page is the most visible one: a page scrolling away still reports ~0.69 and must not win
+      let best = 0, bestRatio = 0;
+      ratios.forEach((r, p) => { if (r > bestRatio) { best = p; bestRatio = r; } });
+      if (best) setCurrent(best);
       for (const e of entries) {
         const p = Number((e.target as HTMLElement).dataset.page);
         if (e.isIntersecting && e.intersectionRatio >= 0.4) {
-          setCurrent(p);
           if (seen.current.has(p) || timers.has(p)) continue;
           timers.set(p, setTimeout(() => {
             timers.delete(p);
             seen.current.add(p);
             setRead(seen.current.size);
-            api(`${base}/viewed`, { method: "POST", json: { page: p } }).catch(() => undefined);
+            if (!done) api(`${base}/viewed`, { method: "POST", json: { page: p } }).catch(() => undefined);
           }, 1000));
         } else {
           clearTimeout(timers.get(p));
           timers.delete(p);
         }
       }
-    }, { threshold: [0, 0.4, 0.7] });
+    }, { threshold: [0, 0.2, 0.4, 0.6, 0.8, 1] });
     document.querySelectorAll("[data-page]").forEach((el) => io.observe(el));
     return () => { io.disconnect(); timers.forEach(clearTimeout); };
-  }, [n, base, end]);
+  }, [n, base, end, done]);
 
   if (end) return <EndScreen end={end} tenant={d?.tenant ?? null} />;
   if (!d) return <main className="sign-col"><p className="muted">Chargement du document…</p></main>;
+  if (d.verification.required) return <VerifyScreen d={d} base={base} onVerified={() => api<Details>(base).then(setD, fail)} />;
+
+  const receipt = d.document.mode === "receipt";
+  const mustRead = d.document.mode === "read_required" && read < n;
+  const signed = (completed: boolean) => {
+    if (receipt) { setSheet(null); setJustSigned(true); return; }
+    setEnd({ ok: true, title: "Document signé", download: `${base}/pdf`,
+      text: completed ? "Tous les signataires ont signé. Une copie signée est envoyée par email à ceux qui en ont un."
+        : "Cet exemplaire contient les signatures faites jusqu'ici. Revenez sur ce lien quand tout le monde aura signé pour télécharger la version finale." });
+  };
 
   const width = Math.round(baseW * ZOOMS[zoom]);
   const next = () => {
@@ -101,13 +124,21 @@ export function SignFlow({ token }: { token: string }) {
       </header>
       <main className="sign-col">
         <section className="ask">
-          <h1>{d.sender.full_name} vous invite à signer « {d.document.title} »</h1>
+          <h1>{done ? `« ${d.document.title} »` : receipt ? `${d.sender.full_name} vous a envoyé « ${d.document.title} »`
+            : `${d.sender.full_name} vous invite à signer « ${d.document.title} »`}</h1>
           <div className="meta">
             <span>{n} {n > 1 ? "pages" : "page"}</span>
-            <span>{d.document.signature_level === "advanced" ? "Signature avancée, code par email" : "Signature simple"}</span>
-            {d.document.expires_at && <span>À signer avant le {formatDate(d.document.expires_at)}</span>}
+            <span>{receipt ? "Accusé de réception" : d.document.signature_level === "advanced" ? "Signature avancée, identité vérifiée" : "Signature simple"}</span>
+            {d.document.expires_at && !done && <span>À signer avant le {formatDate(d.document.expires_at)}</span>}
           </div>
         </section>
+        {done && (
+          <div className="received" role="status">
+            <Icon name="check" size={18} />
+            <span>{receipt ? "Réception confirmée. Vous pouvez lire le document et le télécharger." : "Vous avez signé ce document."}</span>
+            <a className="btn ghost small" href={`${base}/pdf`} download>Télécharger mon exemplaire</a>
+          </div>
+        )}
         <div className="progress" aria-live="polite">
           <span>Page {current} sur {n}</span>
           <span>Pages lues <b>{read} sur {n}</b></span>
@@ -130,19 +161,24 @@ export function SignFlow({ token }: { token: string }) {
           ))}
         </div>
       </main>
-      <div className="actions">
+      {!done && <div className="actions">
         <div className="in">
-          <p className="txt">Vous pouvez lire le document avant de signer, ou signer directement.</p>
-          <div className="btns">
-            <button type="button" className="btn quiet" onClick={() => setSheet("refuse")}>Refuser</button>
-            <button type="button" className="btn ghost" onClick={() => setSheet("sign")}>Passer et signer</button>
-            <button type="button" className="btn" onClick={next}>{current >= n ? "Signer" : "Page suivante"}</button>
-          </div>
+          {receipt ? (<>
+            <p className="txt keep">Confirmez que vous avez bien reçu ce document. Vous pourrez le lire ensuite.</p>
+            <div className="btns"><button type="button" className="btn" onClick={() => setSheet("sign")}>Accuser réception</button></div>
+          </>) : (<>
+            <p className={mustRead ? "txt keep" : "txt"}>{mustRead ? `Lisez toutes les pages pour pouvoir signer (${read} sur ${n}).` : d.document.mode === "read_required" ? "Vous avez lu toutes les pages. Vous pouvez signer." : "Vous pouvez lire le document avant de signer, ou signer directement."}</p>
+            <div className="btns">
+              <button type="button" className="btn quiet" onClick={() => setSheet("refuse")}>Refuser</button>
+              {d.document.mode === "approval" && <button type="button" className="btn ghost" onClick={() => setSheet("sign")}>Passer et signer</button>}
+              <button type="button" className="btn" disabled={current >= n && mustRead} onClick={next}>{current >= n ? "Signer" : "Page suivante"}</button>
+            </div>
+          </>)}
         </div>
-      </div>
-      <Dialog open={sheet !== null} onClose={() => setSheet(null)} title={sheet === "refuse" ? "Refuser de signer" : "Signer le document"}>
-        {sheet === "sign" && <SignSheet d={d} base={base} read={read} onDone={(completed) => setEnd({ ok: true, title: "Document signé",
-          text: completed ? "Tous les signataires ont signé. Vous recevrez votre copie signée par email." : "Vous recevrez votre copie signée par email." })} />}
+      </div>}
+      <Dialog open={sheet !== null} onClose={() => setSheet(null)}
+        title={sheet === "refuse" ? "Refuser de signer" : receipt ? "Accuser réception" : "Signer le document"}>
+        {sheet === "sign" && <SignSheet d={d} base={base} read={read} onDone={signed} />}
         {sheet === "refuse" && <RefuseSheet base={base} sender={d.sender.full_name} onCancel={() => setSheet(null)}
           onDone={() => setEnd({ title: "Refus enregistré", text: "Vous avez refusé de signer ce document." })} />}
       </Dialog>
@@ -151,29 +187,20 @@ export function SignFlow({ token }: { token: string }) {
 }
 
 function SignSheet({ d, base, read, onDone }: { d: Details; base: string; read: number; onDone: (completed: boolean) => void }) {
-  const advanced = d.document.signature_level === "advanced";
-  const [step, setStep] = useState<"form" | "code">("form");
+  const mode0 = d.document.mode;
   const [approved, setApproved] = useState(false);
   const [mode, setMode] = useState<Mode>("draw");
   const [drawn, setDrawn] = useState<string | null>(null);
   const [imported, setImported] = useState<string | null>(null);
   const [fullName, setFullName] = useState(d.signer.full_name);
   const [place, setPlace] = useState("");
-  const [code, setCode] = useState("");
-  const [wait, setWait] = useState(0);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const busy = useRef(false);
-  const n = d.document.page_count;
-
-  useEffect(() => {
-    if (wait <= 0) return;
-    const t = setTimeout(() => setWait(wait - 1), 1000);
-    return () => clearTimeout(t);
-  }, [wait]);
+  const n = d.document.page_count ?? 0;
 
   function check(): string | null {
-    if (!approved) return "Cochez « Lu et approuvé » pour signer.";
+    if (!approved) return `Cochez « ${APPROVE[mode0]} » pour signer.`;
     if (mode === "draw" && !drawn) return "Signez dans le cadre avec le doigt ou la souris.";
     if (mode === "import" && !imported) return "Importez une image de votre signature.";
     if (!fullName.trim()) return "Indiquez votre nom complet.";
@@ -191,53 +218,29 @@ function SignSheet({ d, base, read, onDone }: { d: Details; base: string; read: 
     setPending(false);
   }
 
-  const sendCode = () => run(async () => {
-    await api(`${base}/otp`, { method: "POST" });
-    setStep("code");
-    setWait(60);
-  });
-
   const sign = () => run(async () => {
     const sig = mode === "type" ? { typed_name: fullName.trim() } : { signature_png_b64: mode === "draw" ? drawn! : imported! };
     const r = await api<{ status: string; document_status: string }>(`${base}/sign`, { method: "POST", json: {
-      approved: true, full_name: fullName.trim(), place: place.trim(), ...sig, ...(advanced ? { otp: code } : {}) } });
+      approved: true, full_name: fullName.trim(), place: place.trim(), ...sig } });
     onDone(r.document_status === "completed");
   });
 
   function proceed() {
     const err = check();
     if (err) return setError(err);
-    if (advanced) sendCode(); else sign();
+    sign();
   }
-
-  if (step === "code") return (
-    <div className="stack">
-      <h3>Confirmez avec le code reçu</h3>
-      <p className="muted small">Nous avons envoyé un code à 6 chiffres à {d.signer.email_masked}.</p>
-      <div className="field">
-        <label htmlFor="otp">Code à 6 chiffres</label>
-        <input className="input otp-input" id="otp" inputMode="numeric" autoComplete="one-time-code" maxLength={6} pattern="[0-9]{6}"
-          value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, "").slice(0, 6))} autoFocus />
-        <ErrorText>{error}</ErrorText>
-      </div>
-      <button type="button" className="btn quiet small" disabled={wait > 0 || pending} onClick={sendCode}>
-        Renvoyer le code{wait > 0 ? ` (${wait} s)` : ""}
-      </button>
-      <div className="foot-btns">
-        <button type="button" className="btn ghost" onClick={() => { setStep("form"); setError(null); }}>Retour</button>
-        <button type="button" className="btn" disabled={pending || code.length !== 6} aria-busy={pending || undefined} onClick={sign}>Signer le document</button>
-      </div>
-    </div>
-  );
 
   return (
     <div className="stack">
       <p className="muted small">{d.document.title}</p>
       <label className="approve">
         <input type="checkbox" checked={approved} onChange={(e) => setApproved(e.target.checked)} />
-        <span><b>Lu et approuvé</b><br /><span className="small muted">J&apos;ai pris connaissance de ce document et j&apos;en approuve le contenu. Cette mention sera ajoutée à côté de ma signature.</span></span>
+        {mode0 === "receipt"
+          ? <span><b>J&apos;ai bien reçu ce document</b><br /><span className="small muted">La mention « Reçu le » et la date seront ajoutées à côté de ma signature.</span></span>
+          : <span><b>Lu et approuvé</b><br /><span className="small muted">J&apos;ai pris connaissance de ce document et j&apos;en approuve le contenu. Cette mention sera ajoutée à côté de ma signature.</span></span>}
       </label>
-      {read < n && <p className="skipnote">Vous signez sans avoir lu toutes les pages ({read} sur {n}). Ce choix est enregistré dans le dossier de preuve.</p>}
+      {mode0 === "approval" && read < n && <p className="skipnote">Vous signez sans avoir lu toutes les pages ({read} sur {n}). Ce choix est enregistré dans le dossier de preuve.</p>}
       <div className="tabs" role="tablist">
         {([["draw", "Dessiner"], ["type", "Écrire"], ["import", "Importer"]] as const).map(([m, label]) => (
           <button key={m} type="button" role="tab" aria-selected={mode === m} onClick={() => setMode(m)}>{label}</button>
@@ -271,10 +274,77 @@ function SignSheet({ d, base, read, onDone }: { d: Details; base: string; read: 
       <ErrorText>{error}</ErrorText>
       <div className="foot-btns">
         <button type="button" className="btn" disabled={pending} aria-busy={pending || undefined} onClick={proceed}>
-          {advanced ? "Continuer" : "Signer le document"}
+          {mode0 === "receipt" ? "Accuser réception" : "Signer le document"}
         </button>
       </div>
-      {advanced && <p className="hint" style={{ textAlign: "center" }}>Un code de confirmation vous sera envoyé par email.</p>}
+    </div>
+  );
+}
+
+function VerifyScreen({ d, base, onVerified }: { d: Details; base: string; onVerified: () => void }) {
+  const byPhone = d.verification.method === "phone_match";
+  const [sent, setSent] = useState(false);
+  const [value, setValue] = useState("");
+  const [wait, setWait] = useState(0);
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (wait <= 0) return;
+    const t = setTimeout(() => setWait(wait - 1), 1000);
+    return () => clearTimeout(t);
+  }, [wait]);
+
+  async function run(fn: () => Promise<void>) {
+    if (pending) return;
+    setPending(true);
+    setError(null);
+    try { await fn(); } catch (e) { setError(messageOf(e)); }
+    setPending(false);
+  }
+  const sendCode = () => run(async () => { await api(`${base}/otp`, { method: "POST" }); setSent(true); setWait(60); });
+  const confirm = () => run(async () => {
+    await api(`${base}/verify`, { method: "POST", json: byPhone ? { phone: value } : { code: value } });
+    onVerified();
+  });
+
+  return (
+    <div className="signer-page">
+      <header className="hdr">
+        <div className="brandname"><Logo tenant={d.tenant} size={30} /><span>{d.tenant.app_name}</span></div>
+        <span className="secure"><Icon name="lock" size={16} />Connexion sécurisée</span>
+      </header>
+      <main className="center-page" style={{ minHeight: "auto", paddingTop: 48 }}>
+        <form className="card stack verify" style={{ maxWidth: 440 }} onSubmit={(e) => { e.preventDefault(); if (byPhone || sent) confirm(); else sendCode(); }}>
+          <h1 style={{ fontSize: "1.3rem" }}>Confirmez que vous êtes {d.signer.full_name}</h1>
+          <p className="muted">{d.sender.full_name} vous a envoyé « {d.document.title} ». Pour le protéger, nous vérifions que ce lien
+            est bien ouvert par son destinataire.</p>
+          {byPhone ? (
+            <div className="field">
+              <label htmlFor="vphone">Votre numéro de téléphone</label>
+              <input className="input" id="vphone" type="tel" inputMode="tel" autoComplete="tel" maxLength={40} placeholder="07 00 00 00 00"
+                value={value} onChange={(e) => setValue(e.target.value)} autoFocus />
+              <span className="hint">Celui sur lequel vous avez reçu ce lien (il se termine par {d.verification.target.slice(-2)}).</span>
+            </div>
+          ) : sent ? (
+            <div className="field">
+              <label htmlFor="otp">Code à 6 chiffres</label>
+              <input className="input otp-input" id="otp" inputMode="numeric" autoComplete="one-time-code" maxLength={6} pattern="[0-9]{6}"
+                value={value} onChange={(e) => setValue(e.target.value.replace(/\D/g, "").slice(0, 6))} autoFocus />
+              <span className="hint">Envoyé à {d.verification.target}.</span>
+            </div>
+          ) : <p>Nous allons envoyer un code à 6 chiffres à <b>{d.verification.target}</b>.</p>}
+          <ErrorText>{error}</ErrorText>
+          <button type="submit" className="btn" disabled={pending || (byPhone ? !value.trim() : sent && value.length !== 6)} aria-busy={pending || undefined}>
+            {byPhone || sent ? "Ouvrir le document" : "Recevoir le code"}
+          </button>
+          {!byPhone && sent && (
+            <button type="button" className="btn quiet small" disabled={wait > 0 || pending} onClick={sendCode}>
+              Renvoyer le code{wait > 0 ? ` (${wait} s)` : ""}
+            </button>
+          )}
+        </form>
+      </main>
     </div>
   );
 }
@@ -331,6 +401,7 @@ function EndScreen({ end, tenant }: { end: End; tenant: Brand | null }) {
         )}
         <h1 style={{ fontSize: "1.4rem" }}>{end.title}</h1>
         {end.text && <p className="muted">{end.text}</p>}
+        {end.download && <a className="btn ghost" href={end.download} download>Télécharger mon exemplaire</a>}
         <p className="hint">Vous pouvez fermer cette page.</p>
       </div>
     </main>

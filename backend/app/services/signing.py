@@ -74,6 +74,16 @@ async def _locked(session: AsyncSession, signer: Signer) -> Document:
     return doc
 
 
+async def _locked_reader(session: AsyncSession, signer: Signer) -> Document:
+    """Like _locked, for identity checks: a signer who has signed may prove who they are again to read their copy."""
+    doc = await lock_document(session, signer.document_id)
+    await session.refresh(signer)
+    pending = doc.status == "sent" and signer.status in SIGNABLE
+    if not pending and not (signer.status == "signed" and doc.status in ("sent", "completed")):
+        raise HTTPException(409, "Signature déjà en cours ou terminée")
+    return doc
+
+
 def _png_ok(data: bytes) -> bool:
     try:
         with Image.open(io.BytesIO(data)) as img:
@@ -85,9 +95,10 @@ def _png_ok(data: bytes) -> bool:
     return True
 
 
+APPROVAL = {"receipt": "Cochez « J'ai bien reçu ce document » pour signer"}
+
+
 async def _validate(p: SignIn) -> tuple[str, str, bytes | None, str | None]:
-    if p.approved is not True:
-        raise HTTPException(422, "Cochez « Lu et approuvé » pour signer")
     full_name, place = p.full_name.strip(), p.place.strip()
     if not 1 <= len(full_name) <= 100:
         raise HTTPException(422, "Indiquez votre nom complet (100 caractères maximum)")
@@ -112,6 +123,32 @@ async def _validate(p: SignIn) -> tuple[str, str, bytes | None, str | None]:
     return full_name, place, png, None
 
 
+async def check_code(session: AsyncSession, signer: Signer, code: str | None, settings: Settings) -> None:
+    """Email code typed at opening; once right, it is spent (the browser keeps the proof)."""
+    await _locked_reader(session, signer)
+    await _check_otp(session, signer, code, settings)
+    signer.otp_hash = None
+
+
+async def check_phone(session: AsyncSession, signer: Signer, doc: Document, typed: str | None) -> None:
+    """Link signer: the number typed must be the one the sender entered. MAX_PHONE_ATTEMPTS, then blocked until
+    the sender sends a reminder."""
+    from app.models import User
+    from app.services.verify import MAX_PHONE_ATTEMPTS, phone_matches
+
+    await _locked_reader(session, signer)
+    if signer.verify_attempts >= MAX_PHONE_ATTEMPTS:
+        sender = await session.get(User, doc.created_by)
+        raise HTTPException(429, f"Trop d'essais. Demandez à {sender.full_name} de débloquer votre lien.")
+    if phone_matches(signer, typed):
+        return
+    signer.verify_attempts += 1
+    left = MAX_PHONE_ATTEMPTS - signer.verify_attempts
+    await session.commit()  # the failed attempt must outlive the rollback of this error response
+    raise HTTPException(400, "Ce numéro ne correspond pas à celui indiqué par l'expéditeur. "
+                        + (f"Il vous reste {left} essai{'s' if left > 1 else ''}." if left else "Plus aucun essai possible."))
+
+
 async def _check_otp(session: AsyncSession, signer: Signer, code: str | None, settings: Settings) -> None:
     if signer.otp_hash is None:
         raise HTTPException(400, "Demandez d'abord un code")
@@ -131,7 +168,7 @@ async def _check_otp(session: AsyncSession, signer: Signer, code: str | None, se
 
 async def request_otp(session: AsyncSession, signer: Signer, settings: Settings, ip: str | None,
                       ua: str | None) -> str:
-    doc = await _locked(session, signer)
+    doc = await _locked_reader(session, signer)
     if doc.signature_level != "advanced":
         raise HTTPException(400, "Ce document ne nécessite pas de code")
     now, ttl = clock.now(), timedelta(minutes=settings.otp_ttl_minutes)
@@ -144,7 +181,7 @@ async def request_otp(session: AsyncSession, signer: Signer, settings: Settings,
     code = f"{secrets.randbelow(10**6):06d}"
     signer.otp_hash, signer.otp_expires_at, signer.otp_attempts = otp_hash(settings, code), now + ttl, 0
     session.add(Event(tenant_id=doc.tenant_id, document_id=doc.id, signer_id=signer.id, type="otp_sent", ip=ip,
-                      user_agent=ua, created_at=now, data={"email": mask_email(signer.email)}))  # clock time, so the 24 h cap follows clock.now()
+                      user_agent=ua, created_at=now, data={"email": mask_email(signer.email or "")}))  # clock time, so the 24 h cap follows clock.now()
     await session.flush()
     return code
 
@@ -152,11 +189,9 @@ async def request_otp(session: AsyncSession, signer: Signer, settings: Settings,
 async def sign(session: AsyncSession, signer: Signer, payload: SignIn, ip: str | None, ua: str | None, *,
                storage: Storage, settings: Settings) -> Document:
     full_name, place, png, typed = await _validate(payload)
-    doc = await _locked(session, signer)
-    if doc.signature_level == "advanced":
-        await _check_otp(session, signer, payload.otp, settings)
-        session.add(Event(tenant_id=doc.tenant_id, document_id=doc.id, signer_id=signer.id, type="otp_verified",
-                          ip=ip, user_agent=ua, created_at=clock.now(), data={"email": mask_email(signer.email)}))
+    doc = await _locked(session, signer)  # identity (advanced level) is checked by the route, at opening
+    if payload.approved is not True:  # the box reads « Lu et approuvé », or « J'ai bien reçu » for a receipt
+        raise HTTPException(422, APPROVAL.get(doc.mode, "Cochez « Lu et approuvé » pour signer"))
 
     signers = list((await session.execute(select(Signer).where(
         Signer.document_id == doc.id, Signer.role == "signer").order_by(Signer.position))).scalars())
@@ -166,6 +201,9 @@ async def sign(session: AsyncSession, signer: Signer, payload: SignIn, ip: str |
     else:
         zone = auto_zone(index, len(signers))
     base = await latest_version(session, doc.id)
+    read = len(set(signer.pages_viewed))
+    if doc.mode == "read_required" and read < base.page_count:
+        raise HTTPException(422, f"Lisez toutes les pages avant de signer ({read} sur {base.page_count})")
     seq = (await session.execute(select(func.max(DocumentVersion.seq))
                                  .where(DocumentVersion.document_id == doc.id))).scalar_one() + 1
     now = clock.now()
@@ -175,7 +213,7 @@ async def sign(session: AsyncSession, signer: Signer, payload: SignIn, ip: str |
         if doc.initials_each_page:
             pdf = initial_all_pages(pdf, initials(full_name), slot=index)
         return stamp(pdf, zone, signature_png=png, typed_name=typed, full_name=full_name, place=place,
-                     signed_at=now, ref=doc.ref)
+                     signed_at=now, ref=doc.ref, receipt=doc.mode == "receipt")
 
     pdf = await run_in_threadpool(render)
     key = version_key(doc.tenant_id, doc.id, seq, "signed")
@@ -190,7 +228,7 @@ async def sign(session: AsyncSession, signer: Signer, payload: SignIn, ip: str |
                       data={"pages_viewed": viewed, "page_count": base.page_count,
                             "skipped_reading": len(viewed) < base.page_count,
                             "method": "draw" if png is not None else "type",
-                            "level": doc.signature_level, "full_name": full_name, "place": place}))
+                            "level": doc.signature_level, "mode": doc.mode, "full_name": full_name, "place": place}))
     if all(s.status == "signed" for s in signers):
         await finalize(session, doc, storage=storage, settings=settings)
     await session.flush()
@@ -215,6 +253,8 @@ async def refuse(session: AsyncSession, signer: Signer, reason: str, ip: str | N
     if not 5 <= len(reason) <= 1000:
         raise HTTPException(422, "Le motif du refus doit contenir entre 5 et 1000 caractères")
     doc = await _locked(session, signer)
+    if doc.mode == "receipt":
+        raise HTTPException(409, "Un accusé de réception ne peut pas être refusé")
     signer.status, signer.refuse_reason = "refused", reason
     doc.status = "refused"
     session.add(Event(tenant_id=doc.tenant_id, document_id=doc.id, signer_id=signer.id, type="refused", ip=ip,

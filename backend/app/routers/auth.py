@@ -65,7 +65,8 @@ def check_invitee(email: str, full_name: str) -> None:
 
 
 def _link(settings: Settings, tenant: Tenant, path: str, token: str) -> str:
-    return f"https://{tenant.slug}.{settings.platform_domain}/{path}/{token}"
+    origin = settings.link_origin.format(slug=tenant.slug) if settings.link_origin else f"https://{tenant.slug}.{settings.platform_domain}"
+    return f"{origin}/{path}/{token}"
 
 
 async def _send_quietly(mailer: Mailer, to: str, subject: str, html: str, tenant: Tenant,
@@ -184,6 +185,14 @@ async def team(_: User = Depends(require_admin), session: AsyncSession = TENANT_
              "invited": u.password_hash is None and u.disabled_at is None,
              "status": "disabled" if u.disabled_at else "invited" if u.password_hash is None else "active"}
             for u in users]
+
+
+@router.get("/api/colleagues")
+async def colleagues(user: User = Depends(current_user), session: AsyncSession = TENANT_DB) -> list[dict]:
+    """Active colleagues anyone may put on a document as watchers (names only)."""
+    q = (select(User.id, User.full_name).where(User.disabled_at.is_(None), User.password_hash.is_not(None),
+                                              User.id != user.id).order_by(User.full_name))
+    return [{"id": str(uid), "full_name": name} for uid, name in await session.execute(q)]
 
 
 @router.post("/api/team/invite", status_code=201)

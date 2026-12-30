@@ -77,6 +77,7 @@ class Document(TenantScoped, Entity):
     status: Mapped[str] = mapped_column(server_default="draft")
     signature_level: Mapped[str] = mapped_column(server_default="advanced")  # simple | advanced
     placement: Mapped[str] = mapped_column(server_default="auto")  # auto | manual
+    mode: Mapped[str] = mapped_column(server_default="approval")  # approval | read_required | receipt
     sequential: Mapped[bool] = mapped_column(server_default="false")
     initials_each_page: Mapped[bool] = mapped_column(server_default="false")
     message: Mapped[str] = mapped_column(server_default="")
@@ -106,9 +107,11 @@ class Signer(TenantScoped, Entity):
     document_id: Mapped[uuid.UUID]
     position: Mapped[int]
     full_name: Mapped[str]
-    email: Mapped[str]
+    email: Mapped[str | None]  # None only for a 'link' signer
     phone: Mapped[str | None]
     role: Mapped[str] = mapped_column(server_default="signer")  # signer | cc
+    channel: Mapped[str] = mapped_column(server_default="email")  # email | link (shared by the sender, e.g. WhatsApp)
+    verify_attempts: Mapped[int] = mapped_column(server_default="0")  # wrong phone numbers; reset by a reminder
     status: Mapped[str] = mapped_column(server_default="pending")
     token_hash: Mapped[str] = mapped_column(unique=True)
     otp_hash: Mapped[str | None]
@@ -123,6 +126,15 @@ class Signer(TenantScoped, Entity):
     pages_viewed: Mapped[list[int]] = mapped_column(ARRAY(Integer), server_default="{}")
     signed_at: Mapped[datetime | None]
     refuse_reason: Mapped[str | None]
+
+
+class DocumentWatcher(TenantScoped, Entity):
+    """A colleague following a document: read-only access and notifications."""
+    __tablename__ = "document_watchers"
+    __table_args__ = (UniqueConstraint("document_id", "user_id"), _ref("document_id", "documents"),
+                      _ref("user_id", "users"))
+    document_id: Mapped[uuid.UUID]
+    user_id: Mapped[uuid.UUID]
 
 
 class Event(TenantScoped, Entity):

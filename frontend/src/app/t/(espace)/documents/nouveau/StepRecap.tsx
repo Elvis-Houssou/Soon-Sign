@@ -11,6 +11,9 @@ import type { Draft } from "./draft";
 type Sent = { id: string; status: string; signers: { id: string; full_name: string; status: string; sign_url: string | null }[] };
 
 // Abidjan is UTC+0 all year: the UTC date is the local date.
+const MODE_LABEL = { approval: "Lu et approuvé", read_required: "Lu et approuvé, lecture complète obligatoire",
+  receipt: "Accusé de réception" } as const;
+
 const tomorrow = () => new Date(Date.now() + 864e5).toISOString().slice(0, 10);
 
 export function StepRecap({ doc, initial, onBack }: { doc: CreatedDoc; initial: Draft; onBack: () => void }) {
@@ -21,7 +24,9 @@ export function StepRecap({ doc, initial, onBack }: { doc: CreatedDoc; initial: 
   const [error, setError] = useState<string | null>(null);
   const [sent, setSent] = useState<Sent | null>(null);
 
+  const [colleagues, setColleagues] = useState<{ id: string; full_name: string }[]>([]);
   useEffect(() => { api<Folder[]>("/api/folders").then(setFolders, () => undefined); }, []);
+  useEffect(() => { if (d.watchers.length) api<typeof colleagues>("/api/colleagues").then(setColleagues, () => undefined); }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   async function send() {
     if (busy.current) return;
@@ -30,9 +35,9 @@ export function StepRecap({ doc, initial, onBack }: { doc: CreatedDoc; initial: 
     setError(null);
     try {
       setSent(await api<Sent>(`/api/documents/${doc.id}/send`, { method: "POST", json: {
-        signers: d.signers.map((s) => ({ full_name: s.full_name, email: s.email, phone: s.phone || null, role: s.role,
-          field: (d.placement === "manual" && d.fields[s.key]) || null })),
-        signature_level: d.signature_level, placement: d.placement, sequential: d.sequential,
+        signers: d.signers.map((s) => ({ full_name: s.full_name, email: s.email || null, phone: s.phone || null, role: s.role,
+          channel: s.role === "signer" ? s.channel : "email", field: (d.placement === "manual" && d.fields[s.key]) || null })),
+        signature_level: d.signature_level, mode: d.mode, watchers: d.watchers, placement: d.placement, sequential: d.sequential,
         initials_each_page: d.initials_each_page, message: d.message.trim(),
         expires_at: d.expires_at || null, folder_id: d.folder_id || null,
       } }));
@@ -45,11 +50,14 @@ export function StepRecap({ doc, initial, onBack }: { doc: CreatedDoc; initial: 
 
   if (sent) {
     const links = sent.signers.filter((s) => s.sign_url);
+    const byLink = d.signers.some((s) => s.role === "signer" && s.channel === "link");
     return (
       <div className="stack">
         <div className="panel" style={{ padding: 24 }}>
           <h2>Document envoyé</h2>
-          <p className="muted">Les signataires le reçoivent par email. Vous pouvez aussi leur transmettre leur lien vous-même.</p>
+          <p className="muted">{byLink
+            ? "Envoyez maintenant leur lien aux destinataires sans email, par WhatsApp ou en le copiant. Les autres le reçoivent par email."
+            : "Les signataires le reçoivent par email. Vous pouvez aussi leur transmettre leur lien vous-même."}</p>
         </div>
         <div className="panel" style={{ padding: 20, display: "grid", gap: 14 }}>
           {links.map((s) => (
@@ -102,7 +110,10 @@ export function StepRecap({ doc, initial, onBack }: { doc: CreatedDoc; initial: 
             <dt className="muted">Document</dt><dd>{doc.title}, {doc.page_count} {doc.page_count > 1 ? "pages" : "page"}</dd>
             <dt className="muted">Signataires</dt><dd>{signers.join(d.sequential ? ", puis " : ", ")}</dd>
             {cc.length > 0 && <><dt className="muted">En copie</dt><dd>{cc.join(", ")}</dd></>}
-            <dt className="muted">Niveau</dt><dd>{d.signature_level === "advanced" ? "Avancée, code par email" : "Simple"}</dd>
+            {d.watchers.length > 0 && <><dt className="muted">En suivi</dt>
+              <dd>{colleagues.filter((c) => d.watchers.includes(c.id)).map((c) => c.full_name).join(", ") || `${d.watchers.length} collègue(s)`}</dd></>}
+            <dt className="muted">Signature</dt><dd>{MODE_LABEL[d.mode]}</dd>
+            <dt className="muted">Niveau</dt><dd>{d.signature_level === "advanced" ? "Avancée, identité vérifiée à l'ouverture" : "Simple"}</dd>
             <dt className="muted">Emplacement</dt><dd>{d.placement === "auto" ? "Bas de la dernière page" : "Choisi sur le document"}{d.initials_each_page ? ", paraphe sur chaque page" : ""}</dd>
           </dl>
         </div>

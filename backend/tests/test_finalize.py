@@ -130,16 +130,17 @@ async def test_seal_failure_once_then_retry(sent_doc, public_client, versions_of
 
     monkeypatch.setattr(signing, "seal", flaky)
     await c.post(f"/api/sign/{t}/otp")
-    body = {"approved": True, "full_name": "A", "place": "A", "typed_name": "A", "otp": outbox[-1].otp_code}
+    assert (await c.post(f"/api/sign/{t}/verify", json={"code": outbox[-1].otp_code})).status_code == 204
+    body = {"approved": True, "full_name": "A", "place": "A", "typed_name": "A"}
     r = await c.post(f"/api/sign/{t}/sign", json=body)
     assert r.status_code == 503 and r.json()["detail"] == FINAL_FAIL
     assert [v.kind for v in await versions_of(doc)] == ["original", "sent"]
-    assert (await c.get(f"/api/sign/{t}")).status_code == 200  # still signable, same code still valid
+    assert (await c.get(f"/api/sign/{t}")).status_code == 200  # still signable, identity still verified
     r = await c.post(f"/api/sign/{t}/sign", json=body)
     assert r.status_code == 200 and r.json()["document_status"] == "completed"
     assert [v.kind for v in await versions_of(doc)] == ["original", "sent", "signed", "final", "certificate"]
-    for kind in ("otp_sent", "otp_verified"):  # where the code went, in the append-only log
-        assert (await last_event(doc, kind)).data == {"email": "a***@x.ci"}
+    assert (await last_event(doc, "otp_sent")).data == {"email": "a***@x.ci"}  # where the code went, in the log
+    assert (await last_event(doc, "identity_verified")).data == {"method": "email_code", "target": "a***@x.ci"}
 
 
 def test_prod_seal_checks(tmp_path, dev_seal, prod_seal):

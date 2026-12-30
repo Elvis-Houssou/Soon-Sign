@@ -68,15 +68,16 @@ SIMPLE = {"approved": True, "full_name": "K", "place": "A", "typed_name": "K"}
 async def test_full_advanced_signature(sent_doc, public_client, outbox):
     url_token, doc = await sent_doc(level="advanced", signers=["koffi@x.ci"])
     c = await public_client("lesmetis")
+    assert (await c.get(f"/api/sign/{url_token}")).json()["document"]["page_count"] is None  # not verified yet
+    await c.post(f"/api/sign/{url_token}/otp")
+    assert (await c.post(f"/api/sign/{url_token}/verify", json={"code": outbox[-1].otp_code})).status_code == 204
     assert (await c.get(f"/api/sign/{url_token}")).json()["document"]["page_count"] == 4
     await c.post(f"/api/sign/{url_token}/viewed", json={"page": 1})
-    await c.post(f"/api/sign/{url_token}/otp")
-    code = outbox[-1].otp_code
-    r = await c.post(f"/api/sign/{url_token}/sign", json={"approved": True, "full_name": "Koffi Yao", "place": "Abidjan", "typed_name": "Koffi Yao", "otp": code})
+    r = await c.post(f"/api/sign/{url_token}/sign", json={"approved": True, "full_name": "Koffi Yao", "place": "Abidjan", "typed_name": "Koffi Yao"})
     assert r.status_code == 200
     ev = await last_event(doc, "signed")
     assert ev.data["skipped_reading"] is True and ev.data["pages_viewed"] == [1]
-    assert ev.data == {"pages_viewed": [1], "page_count": 4, "skipped_reading": True, "method": "type",
+    assert ev.data == {"pages_viewed": [1], "page_count": 4, "skipped_reading": True, "method": "type", "mode": "approval",
                        "level": "advanced", "full_name": "Koffi Yao", "place": "Abidjan"}
     assert await doc_status(doc) == "completed"
 
@@ -91,21 +92,21 @@ async def test_approval_required(sent_doc, public_client):
 async def test_otp_attempts_limited(sent_doc, public_client):  # Review Focus 4
     t, _ = await sent_doc(level="advanced"); c = await public_client("lesmetis")
     await c.post(f"/api/sign/{t}/otp")
-    body = {"approved": True, "full_name": "K", "place": "A", "typed_name": "K", "otp": "000000"}
-    rs = [await c.post(f"/api/sign/{t}/sign", json=body) for _ in range(5)]
+    body = {"code": "000000"}
+    rs = [await c.post(f"/api/sign/{t}/verify", json=body) for _ in range(5)]
     codes = [r.status_code for r in rs]
     assert codes == [400, 400, 400, 400, 429]
     assert rs[0].json()["detail"] == "Code incorrect"
     assert rs[4].json()["detail"] == "Trop d'essais. Demandez un nouveau code."
     # the code is gone: even a further try is refused until a new one is requested
-    r = await c.post(f"/api/sign/{t}/sign", json=body)
+    r = await c.post(f"/api/sign/{t}/verify", json=body)
     assert r.status_code == 400 and r.json()["detail"] == "Demandez d'abord un code"
 
 
 async def test_otp_expired(sent_doc, public_client, outbox, frozen_time):
     t, _ = await sent_doc(level="advanced"); c = await public_client("lesmetis")
     await c.post(f"/api/sign/{t}/otp"); frozen_time.tick(minutes=11)
-    r = await c.post(f"/api/sign/{t}/sign", json={"approved": True, "full_name": "K", "place": "A", "typed_name": "K", "otp": outbox[-1].otp_code})
+    r = await c.post(f"/api/sign/{t}/verify", json={"code": outbox[-1].otp_code})
     assert r.json()["detail"] == "Code expiré"
 
 
@@ -134,8 +135,12 @@ async def test_double_submit_signs_once(sent_doc, public_client, monkeypatch):  
                                        ("expired", "Ce document a expiré"), ("refused", "Ce document a été refusé")])
 async def test_dead_links_return_410(sent_doc, public_client, put_in_state, state, msg):  # Review Focus 3
     t, doc = await sent_doc(level="simple"); await put_in_state(doc, t, state)
-    r = await (await public_client("lesmetis")).get(f"/api/sign/{t}")
+    c = await public_client("lesmetis")
+    r = await c.post(f"/api/sign/{t}/sign", json=SIMPLE)
     assert r.status_code == 410 and r.json()["detail"] == msg
+    if state != "signed":  # a signer who has signed may still read the document
+        r = await c.get(f"/api/sign/{t}")
+        assert r.status_code == 410 and r.json()["detail"] == msg
 
 
 async def test_sequential_notifies_next(sent_doc, public_client, outbox):
@@ -169,7 +174,7 @@ async def test_get_details_and_opened_once(sent_doc, public_client):
     t, doc = await sent_doc(level="simple", signers=["koffi@x.ci"]); c = await public_client("lesmetis")
     body = (await c.get(f"/api/sign/{t}", headers={"X-Forwarded-For": "41.66.10.5, 10.0.0.1",
                                                      "User-Agent": "Navigateur-Test"})).json()
-    assert body["signer"] == {"full_name": "Signataire 1", "email_masked": "k***@x.ci"}
+    assert body["signer"] == {"full_name": "Signataire 1", "email_masked": "k***@x.ci", "status": "opened", "channel": "email"}
     assert body["sender"] == {"full_name": "Collaborateur Test"}
     assert body["tenant"] == {"app_name": "Soon Sign", "color": "#6E3FA3", "mono": "LE", "logo_url": None}
     assert body["document"]["signature_level"] == "simple" and body["document"]["ref"].startswith("SS-")
@@ -235,7 +240,7 @@ async def test_otp_refused_for_simple_level(sent_doc, public_client):
 async def test_advanced_sign_without_code(sent_doc, public_client):
     t, _ = await sent_doc(level="advanced"); c = await public_client("lesmetis")
     r = await c.post(f"/api/sign/{t}/sign", json=SIMPLE)
-    assert r.status_code == 400 and r.json()["detail"] == "Demandez d'abord un code"
+    assert r.status_code == 403 and r.json()["detail"] == "Vérifiez d'abord votre identité"
 
 
 async def test_viewed_rejects_out_of_range_and_dedups(sent_doc, public_client):

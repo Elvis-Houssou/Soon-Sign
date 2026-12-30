@@ -276,13 +276,16 @@ def draft_doc(storage, fixture_bytes):
 
 @pytest.fixture
 def sent_doc(member_login, draft_doc):
-    """sent_doc(level, signers, sequential, **send_overrides) -> (first signer's link token, document id)."""
-    async def make(level="advanced", signers=("koffi@x.ci",), sequential=True, **overrides):
+    """sent_doc(level, signers, sequential, recipients, **send_overrides) -> (first signer's link token, document id)."""
+    async def make(level="advanced", signers=("koffi@x.ci",), sequential=True, recipients=None, **overrides):
         c = await member_login("lesmetis")
         d = await draft_doc(c)
-        r = await c.post(f"/api/documents/{d}/send",
-                         json=send_body(list(signers), sequential=sequential, signature_level=level, **overrides))
+        body = send_body(list(signers), sequential=sequential, signature_level=level, **overrides)
+        if recipients is not None:  # full recipient dicts (channel, phone, role...) instead of emails
+            body["signers"] = recipients
+        r = await c.post(f"/api/documents/{d}/send", json=body)
         assert r.status_code == 200, r.text
+        make.client = c  # the sender, logged in
         make.sign_urls = [s["sign_url"] for s in r.json()["signers"]]
         return make.sign_urls[0].rsplit("/", 1)[1], d
 

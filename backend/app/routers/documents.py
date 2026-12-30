@@ -445,7 +445,8 @@ async def list_documents(
                            or_(Signer.full_name.icontains(q, autoescape=True), Signer.email.icontains(q, autoescape=True)))))
     total = await session.scalar(select(func.count()).select_from(query.subquery()))
     # shortcut: correlated subqueries without an index on events/signers(document_id); index when lists get slow.
-    updated = func.coalesce(select(func.max(Event.created_at)).where(Event.document_id == Document.id).scalar_subquery(),
+    updated = func.coalesce(select(func.max(Event.created_at)).where(
+        Event.document_id == Document.id, Event.type != "moved").scalar_subquery(),  # filing is not activity
                             Document.created_at)
     signers = select(func.count()).where(Signer.document_id == Document.id, Signer.role == "signer")
     done = signers.where(Signer.status == "signed")
@@ -456,7 +457,7 @@ async def list_documents(
     return {"total": total, "items": [
         {"id": str(d.id), "ref": d.ref, "title": d.title, "status": d.status, "signers_done": n_done,
          "signers_total": n_total, "updated_at": at, "signers": progress.get(d.id, []),
-         "watching": bool(w) and d.created_by != user.id} for d, at, n_done, n_total, w in rows]}
+         "watching": bool(w) and d.created_by != user.id, "folder_id": d.folder_id and str(d.folder_id)} for d, at, n_done, n_total, w in rows]}
 
 
 async def _signer_progress(session: AsyncSession, doc_ids: list[UUID]) -> dict[UUID, list[dict]]:

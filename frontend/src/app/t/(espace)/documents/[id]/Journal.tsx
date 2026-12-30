@@ -19,6 +19,7 @@ const PHRASES: Record<string, Phrase> = {
   reminded: (w) => (w === "Le signataire" ? "Relance envoyée" : `Relance envoyée à ${w}`),
   trashed: () => "Mis à la corbeille",
   restored: () => "Restauré depuis la corbeille",
+  moved: (_, d) => (d.folder ? `Classé dans le dossier « ${d.folder} »` : "Retiré de son dossier"),
   integrity_error: () => "Anomalie d'intégrité détectée",
 };
 

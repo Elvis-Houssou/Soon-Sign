@@ -25,7 +25,8 @@ EVENTS = {"created": "Création du document", "sent": "Envoi pour signature", "r
           "otp_sent": "Envoi du code de vérification", "otp_verified": "Code de vérification validé",
           "identity_verified": "Identité vérifiée",
           "signed": "Signature", "refused": "Refus", "cancelled": "Annulation",
-          "completed": "Document finalisé et scellé", "trashed": "Mise en corbeille", "restored": "Restauration"}
+          "completed": "Document finalisé et scellé", "trashed": "Mise en corbeille", "restored": "Restauration",
+          "moved": "Classement dans un dossier"}
 
 
 def mask_email(email: str) -> str:

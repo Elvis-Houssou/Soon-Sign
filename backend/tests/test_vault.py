@@ -54,7 +54,8 @@ async def test_member_sees_own_documents_admin_sees_all(admin_login, login_as, d
     assert {i["id"] for i in (await a.get("/api/documents")).json()["items"]} == {da, dm}
     assert (await m.get(f"/api/documents/{da}")).status_code == 404
     item = (await a.get("/api/documents")).json()["items"][0]
-    assert set(item) == {"id", "ref", "title", "status", "signers_done", "signers_total", "updated_at", "signers", "watching"}
+    assert set(item) == {"id", "ref", "title", "status", "signers_done", "signers_total", "updated_at", "signers", "watching",
+                         "folder_id"}
 
 
 async def test_search_by_signer_name(admin_login, draft_doc):
@@ -73,7 +74,8 @@ async def test_search_by_signer_name(admin_login, draft_doc):
     r = await c.get("/api/documents", params={"status": "sent"})
     assert ids(r) == [d1] and r.json()["items"][0] | {"updated_at": None, "signers": None} == {
         "id": d1, "ref": r.json()["items"][0]["ref"], "title": "Bail commercial", "status": "sent",
-        "signers_done": 0, "signers_total": 1, "updated_at": None, "signers": None, "watching": False}
+        "signers_done": 0, "signers_total": 1, "updated_at": None, "signers": None, "watching": False,
+        "folder_id": None}
 
 
 async def test_detail_lists_versions_in_order(admin_login, completed_doc):
@@ -360,3 +362,41 @@ async def test_app_role_cannot_purge_partially_signed_live_document(admin_login,
         with pytest.raises(DBAPIError, match="encore en cours"):
             await s.execute(text("SELECT purge_document(:d)"), {"d": d})
     assert "signed" in [v.kind for v in await versions_of(d)]
+
+
+async def test_move_document_between_folders(admin_login, login_as, draft_doc):
+    a = await admin_login("lesmetis"); m = await login_as(a)
+    f1 = (await a.post("/api/folders", json={"name": "Clients"})).json()["id"]
+    f2 = (await a.post("/api/folders", json={"name": "RH"})).json()["id"]
+    d = await draft_doc(a)
+    before = (await a.get("/api/documents")).json()["items"][0]["updated_at"]
+    r = await a.patch(f"/api/documents/{d}", json={"folder_id": f1})
+    assert (await a.get("/api/documents")).json()["items"][0]["updated_at"] == before  # filing is not activity
+    assert r.status_code == 200 and r.json() == {"folder_id": f1}
+    assert [i["id"] for i in (await a.get(f"/api/documents?folder_id={f1}")).json()["items"]] == [d]
+    assert (await a.get("/api/documents")).json()["items"][0]["folder_id"] == f1
+    await a.patch(f"/api/documents/{d}", json={"folder_id": f2})
+    assert (await a.get(f"/api/documents?folder_id={f1}")).json()["total"] == 0
+    assert (await a.get(f"/api/documents/{d}")).json()["folder_id"] == f2
+    assert (await a.patch(f"/api/documents/{d}", json={"folder_id": None})).json() == {"folder_id": None}
+    journal = [e["type"] for e in (await a.get(f"/api/documents/{d}")).json()["events"]]
+    assert journal.count("moved") == 3
+    assert (await a.patch(f"/api/documents/{d}", json={"folder_id": str(uuid.uuid4())})).status_code == 404
+    assert (await m.patch(f"/api/documents/{d}", json={"folder_id": f1})).status_code == 404  # a colleague's document
+    await a.delete(f"/api/documents/{d}")
+    r = await a.patch(f"/api/documents/{d}", json={"folder_id": f1})
+    assert r.status_code == 409 and r.json()["detail"] == "Restaurez d'abord le document."
+
+
+async def test_folder_counts_follow_what_each_user_sees(admin_login, login_as, draft_doc):
+    a = await admin_login("lesmetis"); m = await login_as(a)
+    f = (await a.post("/api/folders", json={"name": "Clients"})).json()["id"]
+    empty = (await a.post("/api/folders", json={"name": "Vide"})).json()["id"]
+    for c in (a, a, m):
+        await c.patch(f"/api/documents/{await draft_doc(c)}", json={"folder_id": f})
+    trashed = await draft_doc(a)
+    await a.patch(f"/api/documents/{trashed}", json={"folder_id": f})
+    await a.delete(f"/api/documents/{trashed}")
+    counts = lambda r: {x["id"]: x["count"] for x in r.json()}  # noqa: E731
+    assert counts(await a.get("/api/folders")) == {f: 3, empty: 0}
+    assert counts(await m.get("/api/folders")) == {f: 1, empty: 0}

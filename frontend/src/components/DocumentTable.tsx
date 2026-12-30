@@ -28,8 +28,9 @@ export function listUrl(query: DocQuery, page: number): string {
   return `/api/documents?${p}`;
 }
 
-/** Document list of the dashboard and the vault. */
-export function DocumentTable({ query, empty }: { query: DocQuery; empty?: React.ReactNode }) {
+/** Document list of the dashboard and the vault. rowAction replaces the default "Relancer"; bump refresh to reload. */
+export function DocumentTable({ query, empty, rowAction, refresh = 0 }:
+  { query: DocQuery; empty?: React.ReactNode; rowAction?: (d: DocItem) => React.ReactNode; refresh?: number }) {
   const router = useRouter();
   const [items, setItems] = useState<DocItem[] | null>(null);
   const [total, setTotal] = useState(0);
@@ -47,7 +48,7 @@ export function DocumentTable({ query, empty }: { query: DocQuery; empty?: React
       (e) => live && setError(messageOf(e)),
     );
     return () => { live = false; };
-  }, [key]);
+  }, [key, refresh]);
 
   async function more() {
     try {
@@ -107,8 +108,8 @@ export function DocumentTable({ query, empty }: { query: DocQuery; empty?: React
               </td>
               <td><Badge {...docStatus(d.status, d.signers_done)} /></td>
               <td className="hide-sm muted small">{formatDateTime(d.updated_at)}</td>
-              <td>
-                {d.status === "sent" && !d.watching && (
+              <td className="act-cell" onClick={(e) => e.stopPropagation()}>
+                {rowAction ? rowAction(d) : d.status === "sent" && !d.watching && (
                   <button type="button" className="btn ghost rowact small" onClick={(e) => { e.stopPropagation(); remind(d.id); }}>Relancer</button>
                 )}
               </td>

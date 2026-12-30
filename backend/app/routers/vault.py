@@ -11,7 +11,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import RedirectResponse, StreamingResponse
 from pydantic import BaseModel, StringConstraints
-from sqlalchemy import exists, or_, select, text
+from sqlalchemy import exists, func, or_, select, text
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -156,7 +156,30 @@ async def _get_folder(session: AsyncSession, folder_id: UUID) -> Folder:
 
 @router.get("/api/folders")
 async def list_folders(user: User = Depends(current_user), session: AsyncSession = TENANT_DB) -> list[dict]:
-    return [_folder(f) for f in (await session.execute(select(Folder).order_by(Folder.name, Folder.id))).scalars()]
+    # count = what this user would see in the folder (same rule as the document list), trash excluded
+    counted = visible(select(Document.folder_id, func.count()), user, watching=True).where(
+        Document.deleted_at.is_(None), Document.folder_id.is_not(None)).group_by(Document.folder_id)
+    counts = dict((await session.execute(counted)).all())
+    return [{**_folder(f), "count": counts.get(f.id, 0)}
+            for f in (await session.execute(select(Folder).order_by(Folder.name, Folder.id))).scalars()]
+
+
+class DocumentPatch(BaseModel):
+    folder_id: UUID | None
+
+
+@router.patch("/api/documents/{document_id}")
+async def move_document(document_id: UUID, body: DocumentPatch, request: Request, user: User = Depends(current_user),
+                        session: AsyncSession = TENANT_DB) -> dict:
+    doc = await visible_doc(session, user, document_id, lock=True)
+    if doc.deleted_at is not None:
+        raise HTTPException(409, "Restaurez d'abord le document.")
+    folder = body.folder_id and await _get_folder(session, body.folder_id)
+    doc.folder_id = body.folder_id
+    session.add(Event(tenant_id=doc.tenant_id, document_id=doc.id, type="moved",
+                      data={"user_id": str(user.id), "folder": folder.name if folder else None}, **_audit(request)))
+    await session.flush()
+    return {"folder_id": doc.folder_id and str(doc.folder_id)}
 
 
 @router.post("/api/folders", status_code=201)

@@ -5,9 +5,11 @@ import Site from "./page";
 
 const gsapCalls = vi.hoisted(() => vi.fn());
 vi.mock("gsap", () => {
-  const tl = { from: () => tl, to: () => tl, kill: () => undefined };
+  const tl = { from: () => tl, to: () => tl, progress: () => tl, kill: () => undefined };
   return { default: { timeline: (...a: unknown[]) => { gsapCalls(...a); return tl; }, set: gsapCalls, killTweensOf: gsapCalls } };
 });
+
+vi.mock("./SiteMotion", () => ({ SiteMotion: () => null }));
 
 function motion(reduce: boolean) {
   window.matchMedia = vi.fn().mockReturnValue({ matches: reduce, addEventListener() {}, removeEventListener() {} }) as never;

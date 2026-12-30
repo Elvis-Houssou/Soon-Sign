@@ -4,7 +4,7 @@ export type Brand = Pick<Tenant, "app_name" | "color" | "mono" | "logo_url">;
 export type Me = { id: string; email: string; full_name: string; role: "admin" | "member" };
 export type SignerProgress = { full_name: string; status: string; opened_at: string | null; signed_at: string | null };
 export type DocItem = { id: string; ref: string; title: string; status: string; signers_done: number; signers_total: number; updated_at: string;
-  signers: SignerProgress[]; watching: boolean };
+  signers: SignerProgress[]; watching: boolean; folder_id: string | null };
 export type DocList = { total: number; items: DocItem[] };
 export type Stats = { pending: number; completed_this_month: number; avg_sign_minutes: number | null };
 export type CreatedDoc = { id: string; ref: string; title: string; status: string; page_count: number };
@@ -19,4 +19,4 @@ export type DocDetail = { id: string; ref: string; title: string; status: string
   placement: string; sequential: boolean; initials_each_page: boolean; message: string; expires_at: string | null; created_by: string;
   created_at: string; sent_at: string | null; completed_at: string | null; deleted_at: string | null; retention_until: string | null;
   signers: DocSigner[]; versions: DocVersion[]; events: DocEvent[] };
-export type Folder = { id: string; name: string; parent_id: string | null };
+export type Folder = { id: string; name: string; parent_id: string | null; count: number };

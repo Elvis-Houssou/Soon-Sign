@@ -6,8 +6,9 @@ import { DocumentTable, type DocQuery } from "@/components/DocumentTable";
 import { Icon } from "@/components/Icon";
 import { Dialog, toast } from "@/components/ui";
 import { api, messageOf } from "@/lib/api";
-import type { Folder } from "@/lib/types";
-import { FolderTree, type Selection } from "./FolderTree";
+import type { DocItem, Folder } from "@/lib/types";
+import { buildTree, flatten, FolderTree, pathOf, type Selection } from "./FolderTree";
+import { MoveDialog, type Movable } from "./MoveDialog";
 
 type Edit = { mode: "create" | "rename"; name: string } | { mode: "delete" } | null;
 
@@ -23,6 +24,8 @@ export function Vault({ dossier, vue }: { dossier: string | null; vue: string | 
   const [q, setQ] = useState("");
   const [edit, setEdit] = useState<Edit>(null);
   const [busy, setBusy] = useState(false);
+  const [moving, setMoving] = useState<Movable | null>(null);
+  const [refresh, setRefresh] = useState(0);
 
   const load = useCallback(() => api<Folder[]>("/api/folders").then(setFolders, (e) => toast(messageOf(e))), []);
   useEffect(() => { load(); }, [load]);
@@ -65,42 +68,94 @@ export function Vault({ dossier, vue }: { dossier: string | null; vue: string | 
     setBusy(false);
   }
 
-  const title = sel.kind === "trash" ? "Corbeille" : folder?.name ?? (sel.kind === "folder" ? "Dossier" : "Tous les documents");
+  async function restore(id: string) {
+    try {
+      await api(`/api/documents/${id}/restore`, { method: "POST" });
+      toast("Document restauré");
+      setRefresh((n) => n + 1);
+      load();
+    } catch (e) {
+      toast(messageOf(e));
+    }
+  }
+
+  const rowAction = (d: DocItem) => d.watching ? null : sel.kind === "trash"
+    ? <button type="button" className="btn ghost small" onClick={() => restore(d.id)}>Restaurer</button>
+    : <button type="button" className="btn ghost small icon-btn" title="Classer dans un dossier" onClick={() => setMoving(d)}>
+      <Icon name="folder" size={16} /><span className="sr">Classer</span></button>;
+
+  const path = sel.kind === "folder" ? pathOf(folders, sel.id) : [];
+  const subfolders = sel.kind === "trash" || q ? [] : folders.filter((f) => f.parent_id === (sel.kind === "folder" ? sel.id : null))
+    .sort((a, b) => a.name.localeCompare(b.name, "fr"));
+  const pickValue = sel.kind === "folder" ? sel.id : sel.kind;
   return (
     <>
       <div className="top">
         <div><h1>Coffre-fort</h1><p className="muted">Chaque document est conservé avec toutes ses versions et sa preuve.</p></div>
         <div className="row">
           {sel.kind !== "trash" && (
-            <button type="button" className="btn ghost" onClick={() => setEdit({ mode: "create", name: "" })}><Icon name="plus" size={16} />Nouveau dossier</button>
-          )}
-          {folder && (
-            <a className="btn ghost" href={`/api/folders/${folder.id}/export`} download><Icon name="down" size={16} />Exporter le dossier</a>
+            <button type="button" className="btn ghost" onClick={() => setEdit({ mode: "create", name: "" })}><Icon name="plus" size={16} />{folder ? "Nouveau sous-dossier" : "Nouveau dossier"}</button>
           )}
         </div>
       </div>
       <div className="vault">
         <FolderTree folders={folders} selected={sel} onSelect={select} />
         <section className="files">
+          <label className="sr" htmlFor="folder-pick">Dossier affiché</label>
+          <select id="folder-pick" className="input folder-pick" value={pickValue}
+            onChange={(e) => select(e.target.value === "all" ? { kind: "all" } : e.target.value === "trash" ? { kind: "trash" } : { kind: "folder", id: e.target.value })}>
+            <option value="all">Tous les documents</option>
+            {flatten(buildTree(folders)).map(({ node, depth }) => (
+              <option key={node.id} value={node.id}>{"\u00a0\u00a0".repeat(depth) + (depth ? "└ " : "") + node.name}{node.count ? ` (${node.count})` : ""}</option>
+            ))}
+            <option value="trash">Corbeille</option>
+          </select>
           <div className="search">
             <Icon name="search" size={18} />
             <label className="sr" htmlFor="q">Rechercher</label>
-            <input className="input" id="q" value={typed} onChange={(e) => setTyped(e.target.value)} placeholder="Rechercher par titre ou référence…" />
+            <input className="input" id="q" type="search" value={typed} onChange={(e) => setTyped(e.target.value)} placeholder="Rechercher par titre, référence ou signataire…" />
           </div>
-          <div className="row" style={{ justifyContent: "space-between", marginBottom: 10 }}>
-            <p className="crumbs"><b>{title}</b></p>
+          <div className="files-head">
+            <nav className="crumbs" aria-label="Emplacement">
+              {sel.kind === "trash" ? <b>Corbeille</b> : <>
+                {path.length ? <button type="button" onClick={() => select({ kind: "all" })}>Tous les documents</button> : <b>Tous les documents</b>}
+                {path.map((f, i) => (
+                  <span key={f.id}>
+                    <span className="sep" aria-hidden="true">›</span>
+                    {i === path.length - 1 ? <b aria-current="page">{f.name}</b> : <button type="button" onClick={() => select({ kind: "folder", id: f.id })}>{f.name}</button>}
+                  </span>
+                ))}
+              </>}
+            </nav>
             {folder && (
-              <div className="row" style={{ gap: 4 }}>
-                <button type="button" className="btn quiet" onClick={() => setEdit({ mode: "rename", name: folder.name })}>Renommer</button>
-                <button type="button" className="btn quiet" onClick={() => setEdit({ mode: "delete" })}>Supprimer</button>
+              <div className="row folder-acts">
+                <button type="button" className="btn quiet small" onClick={() => setEdit({ mode: "rename", name: folder.name })}>Renommer</button>
+                <a className="btn quiet small" href={`/api/folders/${folder.id}/export`} download>Exporter</a>
+                <button type="button" className="btn quiet small" onClick={() => setEdit({ mode: "delete" })}>Supprimer</button>
               </div>
             )}
           </div>
-          {sel.kind === "trash" && <p className="hint" style={{ marginBottom: 10 }}>Les documents restent 30 jours dans la corbeille.</p>}
-          <DocumentTable query={query} empty={<p>{q ? "Aucun document ne correspond à cette recherche." : sel.kind === "trash" ? "La corbeille est vide." : "Aucun document ici pour l'instant."}</p>} />
+          {sel.kind === "trash" && <p className="hint" style={{ marginBottom: 10 }}>Les documents restent 30 jours dans la corbeille, puis sont supprimés.</p>}
+          {subfolders.length > 0 && (
+            <ul className="folder-tiles" aria-label="Sous-dossiers">
+              {subfolders.map((f) => (
+                <li key={f.id}>
+                  <button type="button" onClick={() => select({ kind: "folder", id: f.id })}>
+                    <Icon name="folder" size={22} />
+                    <span className="nm">{f.name}</span>
+                    <span className="muted small">{f.count ? `${f.count} document${f.count > 1 ? "s" : ""}` : "Vide"}</span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+          <DocumentTable query={query} rowAction={rowAction} refresh={refresh}
+            empty={<div className="empty"><p className="muted">{q ? "Aucun document ne correspond à cette recherche." : sel.kind === "trash" ? "La corbeille est vide." : folder ? "Ce dossier ne contient aucun document. Classez-y un document depuis la liste « Tous les documents »." : "Aucun document pour l'instant."}</p></div>} />
         </section>
       </div>
 
+      <MoveDialog key={moving?.id ?? "closed"} doc={moving} onClose={() => setMoving(null)}
+        onMoved={() => { setMoving(null); setRefresh((n) => n + 1); load(); }} />
       <Dialog open={edit !== null} onClose={() => setEdit(null)}
         title={edit?.mode === "create" ? "Nouveau dossier" : edit?.mode === "rename" ? "Renommer le dossier" : `Supprimer « ${folder?.name ?? ""} » ?`}>
         {edit && edit.mode !== "delete" ? (

@@ -18,6 +18,19 @@ export function buildTree(folders: Folder[]): FolderNode[] {
   return roots;
 }
 
+/** Depth-first list for indented pickers (move window, mobile folder menu). */
+export function flatten(nodes: FolderNode[], depth = 0): { node: FolderNode; depth: number }[] {
+  return nodes.flatMap((node) => [{ node, depth }, ...flatten(node.children, depth + 1)]);
+}
+
+/** Root first: the breadcrumb of a folder. */
+export function pathOf(folders: Folder[], id: string | null): Folder[] {
+  const byId = new Map(folders.map((f) => [f.id, f]));
+  const path: Folder[] = [];
+  for (let f = id ? byId.get(id) : undefined; f && path.length < 50; f = f.parent_id ? byId.get(f.parent_id) : undefined) path.unshift(f);
+  return path;
+}
+
 export function FolderTree({ folders, selected, onSelect }:
   { folders: Folder[]; selected: Selection; onSelect: (s: Selection) => void }) {
   const current = (s: Selection) => JSON.stringify(s) === JSON.stringify(selected) || undefined;
@@ -26,7 +39,7 @@ export function FolderTree({ folders, selected, onSelect }:
       {list.map((n) => (
         <li key={n.id}>
           <button type="button" aria-current={current({ kind: "folder", id: n.id })} onClick={() => onSelect({ kind: "folder", id: n.id })}>
-            <Icon name="folder" size={17} />{n.name}
+            <Icon name="folder" size={17} /><span className="nm">{n.name}</span>{n.count > 0 && <span className="count">{n.count}</span>}
           </button>
           {n.children.length > 0 && branch(n.children)}
         </li>

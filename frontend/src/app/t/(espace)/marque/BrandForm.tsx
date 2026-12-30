@@ -39,7 +39,8 @@ export function BrandForm({ tenant }: { tenant: Brand }) {
     if (!/^[A-ZÀ-ÖØ-Þ]{1,3}$/.test(draft.mono)) errs.mono = "1 à 3 lettres majuscules.";
     if (!valid) errs.color = "Format attendu : # suivi de 6 caractères (ex. #0F6B4F).";
     setErrors(errs);
-    if (Object.keys(errs).length || !Object.keys(changed).length) return;
+    if (Object.keys(errs).length) return;
+    if (!Object.keys(changed).length) return toast("Aucune modification à enregistrer");
     setPending(true);
     try {
       const b = await api<Brand>("/api/branding", { method: "PATCH", json: changed });
@@ -75,7 +76,7 @@ export function BrandForm({ tenant }: { tenant: Brand }) {
     <>
       <div className="top">
         <div><h1>Marque</h1><p className="muted">Ce que voient vos collaborateurs et les personnes à qui vous envoyez des documents.</p></div>
-        <button type="button" className="btn" disabled={pending} aria-busy={pending || undefined} onClick={save}>Enregistrer la marque</button>
+        <button type="button" className="btn brand-save" disabled={pending} aria-busy={pending || undefined} onClick={save}>Enregistrer la marque</button>
       </div>
       <div className="brand-grid">
         <form className="panel brand-form" onSubmit={(e) => { e.preventDefault(); save(); }}>

@@ -16,6 +16,13 @@ const tenant = { app_name: "Les Métis Sign", color: "#0F6B4F", mono: "LM", logo
 beforeEach(() => { api.mockReset(); toast.mockReset(); refresh.mockReset(); api.mockResolvedValue({ ...tenant }); });
 
 describe("marque", () => {
+  it("enregistrer sans modification le dit au lieu de ne rien faire", async () => {
+    render(<BrandForm tenant={tenant} />);
+    await userEvent.click(screen.getByRole("button", { name: "Enregistrer la marque" }));
+    expect(api).not.toHaveBeenCalled();
+    expect(toast).toHaveBeenCalledWith("Aucune modification à enregistrer");
+  });
+
   it("aperçu en direct, puis seuls les champs modifiés sont envoyés", async () => {
     render(<BrandForm tenant={tenant} />);
     const preview = screen.getByLabelText("Aperçu en direct");

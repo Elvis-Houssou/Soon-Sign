@@ -7,8 +7,8 @@ import type { Brand, Me } from "@/lib/types";
 import { Icon, type IconName } from "./Icon";
 import { Logo } from "./Logo";
 
-const ITEMS: { href: string; icon: IconName; label: string; admin?: boolean }[] = [
-  { href: "/", icon: "home", label: "Tableau de bord" },
+const ITEMS: { href: string; icon: IconName; label: string; short?: string; admin?: boolean }[] = [
+  { href: "/", icon: "home", label: "Tableau de bord", short: "Accueil" },
   { href: "/coffre-fort", icon: "vault", label: "Coffre-fort" },
   { href: "/equipe", icon: "team", label: "Équipe", admin: true },
   { href: "/marque", icon: "brand", label: "Marque", admin: true },
@@ -33,7 +33,7 @@ export function Shell({ me, tenant, children }: { me: Me; tenant: Brand; childre
         <nav className="nav" aria-label="Menu principal">
           {ITEMS.filter((i) => !i.admin || me.role === "admin").map((i) => (
             <Link key={i.href} href={i.href} aria-current={active(i.href) ? "page" : undefined}>
-              <Icon name={i.icon} /><span>{i.label}</span>
+              <Icon name={i.icon} /><span className={i.short && "long"}>{i.label}</span>{i.short && <span className="short" aria-hidden="true">{i.short}</span>}
             </Link>
           ))}
         </nav>
@@ -42,7 +42,7 @@ export function Shell({ me, tenant, children }: { me: Me; tenant: Brand; childre
             <span className="avatar" aria-hidden="true">{initials(me.full_name)}</span>
             <div><b>{me.full_name}</b><div className="muted small">{me.role === "admin" ? "Administrateur·rice" : "Membre"}</div></div>
           </div>
-          <button type="button" className="btn ghost" onClick={logout}>Se déconnecter</button>
+          <button type="button" className="btn ghost" onClick={logout} title="Se déconnecter"><Icon name="out" size={16} /><span>Se déconnecter</span></button>
         </div>
       </aside>
       <main className="main">{children}</main>

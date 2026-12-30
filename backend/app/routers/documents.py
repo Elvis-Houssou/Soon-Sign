@@ -5,18 +5,19 @@ from uuid import UUID, uuid4
 from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field
-from sqlalchemy import Select, exists, func, or_, select
+from sqlalchemy import Select, exists, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app import clock
 from app.config import Settings
 from app.frdates import abidjan
 from app.mailer import Mailer, get_mailer, render
-from app.models import Document, DocumentVersion, Event, Folder, Signer, Tenant, User
+from app.models import Document, DocumentVersion, DocumentWatcher, Event, Folder, Signer, Tenant, User
 from app.refs import next_ref
 from app.routers.auth import Mail, _commit_then_mail, _link, valid_email
 from app.security import current_user, hash_token, signer_link_token
 from app.services import convert
+from app.services.verify import valid_phone
 from app.storage import Storage, get_storage, version_key
 from app.tenancy import current_tenant, TENANT_DB
 
@@ -123,21 +124,24 @@ class FieldIn(BaseModel):
 
 class SignerIn(BaseModel):
     full_name: str = Field(min_length=1, max_length=200)
-    email: str = Field(max_length=254)
+    email: str | None = Field(None, max_length=254)
     phone: str | None = Field(None, max_length=40)
     role: Literal["signer", "cc"] = "signer"
+    channel: Literal["email", "link"] = "email"  # link: the sender shares it (WhatsApp...), no invitation email
     field: FieldIn | None = None
 
 
 class SendIn(BaseModel):
     signers: list[SignerIn] = Field(min_length=1, max_length=50)
     signature_level: Literal["simple", "advanced"] = "advanced"
+    mode: Literal["approval", "read_required", "receipt"] = "approval"
     placement: Literal["auto", "manual"] = "auto"
     sequential: bool = False
     initials_each_page: bool = False
     message: str = Field("", max_length=2000)
     expires_at: date | None = None
     folder_id: UUID | None = None
+    watchers: list[UUID] = Field([], max_length=50)  # colleagues following the document, optional
 
 
 async def _locked_doc(session: AsyncSession, user: User, document_id: UUID) -> Document:
@@ -158,7 +162,10 @@ def _audit(request: Request) -> dict:
     return {"ip": request.client.host if request.client else None, "user_agent": request.headers.get("user-agent")}
 
 
-def _invite(settings: Settings, tenant: Tenant, sender: User, doc: Document, signer: Signer) -> Mail:
+def _invite(settings: Settings, tenant: Tenant, sender: User, doc: Document, signer: Signer) -> Mail | None:
+    """Invitation email, or None for a signer whose link the sender shares themself."""
+    if signer.channel == "link":
+        return None
     html = render("invite", tenant=tenant, full_name=signer.full_name, sender=sender.full_name, title=doc.title,
                   message=doc.message, link=_sign_url(settings, tenant, signer))
     return signer.email, f"{tenant.app_name} : {sender.full_name} vous invite à signer « {doc.title} »", html
@@ -170,9 +177,15 @@ def _check_send(body: SendIn, page_count: int) -> None:
     for s in body.signers:
         if not s.full_name.strip():
             raise HTTPException(422, "Le nom de chaque destinataire est obligatoire")
-        if not valid_email(s.email):
-            raise HTTPException(422, f"Adresse email invalide : {s.email}")
-    if len({s.email.strip().lower() for s in body.signers}) != len(body.signers):
+        by_link = s.role == "signer" and s.channel == "link"
+        if by_link and not (s.phone or "").strip():
+            raise HTTPException(422, f"Indiquez le numéro de téléphone de {s.full_name.strip()} pour lui envoyer le lien")
+        if by_link and not valid_phone(s.phone):
+            raise HTTPException(422, f"Numéro de téléphone invalide : {s.phone}")
+        if (s.email or not by_link) and not valid_email(s.email or ""):  # a cc and an email signer need one
+            raise HTTPException(422, f"Adresse email invalide : {s.email or ''}")
+    emails = [s.email.strip().lower() for s in body.signers if s.email]
+    if len(set(emails)) != len(emails):
         raise HTTPException(422, "Chaque destinataire doit avoir une adresse email différente")
     for s in body.signers:
         f = s.field
@@ -184,6 +197,13 @@ def _check_send(body: SendIn, page_count: int) -> None:
             raise HTTPException(422, "Emplacement de signature invalide")
     if body.expires_at is not None and body.expires_at <= clock.now().date():
         raise HTTPException(422, "La date d'expiration doit être postérieure à aujourd'hui")
+
+
+async def _check_watchers(session: AsyncSession, sender: User, ids: list[UUID]) -> None:
+    for user_id in set(ids):
+        u = await session.get(User, user_id)  # RLS: a user of another tenant reads as None
+        if u is None or u.disabled_at is not None or u.id == sender.id:
+            raise HTTPException(422, "Collègue introuvable ou désactivé")
 
 
 @router.post("/api/documents/{document_id}/send")
@@ -204,6 +224,7 @@ async def send_document(
     latest = (await session.execute(select(DocumentVersion).where(DocumentVersion.document_id == doc.id)
                                     .order_by(DocumentVersion.seq.desc()).limit(1))).scalar_one()
     _check_send(body, latest.page_count)
+    await _check_watchers(session, user, body.watchers)
     if body.folder_id is not None:
         if await session.get(Folder, body.folder_id) is None:
             raise HTTPException(404, "Dossier introuvable")
@@ -212,7 +233,7 @@ async def send_document(
     now = clock.now()
     doc.status, doc.sent_at = "sent", now
     doc.signature_level, doc.placement, doc.sequential = body.signature_level, body.placement, body.sequential
-    doc.initials_each_page, doc.message = body.initials_each_page, body.message
+    doc.initials_each_page, doc.message, doc.mode = body.initials_each_page, body.message, body.mode
     # Abidjan is GMT: the link stays valid until the end of the chosen day.
     doc.expires_at = body.expires_at and datetime.combine(body.expires_at, time.max, tzinfo=UTC)
 
@@ -232,14 +253,21 @@ async def send_document(
         notify_next = notify_next and not (notify and body.sequential)
         f = s.field
         signer = Signer(id=signer_id, tenant_id=doc.tenant_id, document_id=doc.id, position=position, full_name=s.full_name.strip(),
-                        email=s.email.strip().lower(), phone=s.phone, role=s.role, token_hash=token_hash,
+                        email=s.email.strip().lower() if s.email else None, phone=s.phone and s.phone.strip(), role=s.role,
+                        channel=s.channel if s.role == "signer" else "email", token_hash=token_hash,
                         status="notified" if notify else "pending",
                         field_page=f and f.page, field_x=f and f.x, field_y=f and f.y, field_w=f and f.w,
                         field_h=f and f.h)
         signers.append(signer)
-        if notify:
-            mails.append(_invite(request.app.state.settings, tenant, user, doc, signer))
+        if notify and (mail := _invite(request.app.state.settings, tenant, user, doc, signer)):
+            mails.append(mail)
     session.add_all(signers)
+    to = ", ".join(s.full_name for s in signers if s.role == "signer")
+    mails += [(s.email, f"{tenant.app_name} : {user.full_name} vous a mis en copie de « {doc.title} »",
+               render("cc_notice", tenant=tenant, full_name=s.full_name, sender=user.full_name, title=doc.title, to=to))
+              for s in signers if s.role == "cc"]
+    for watcher_id in dict.fromkeys(body.watchers):
+        session.add(DocumentWatcher(tenant_id=doc.tenant_id, document_id=doc.id, user_id=watcher_id))
     session.add(Event(tenant_id=doc.tenant_id, document_id=doc.id, type="sent",
                       data={"user_id": str(user.id), "signers": len(signers)}, **_audit(request)))
     await session.flush()
@@ -259,7 +287,8 @@ async def remind_waiting(session: AsyncSession, settings: Settings, tenant: Tena
         session.add(Event(tenant_id=doc.tenant_id, document_id=doc.id, signer_id=signer.id, type="reminded",
                           data=data, ip=ip, user_agent=user_agent))
     doc.last_reminder_at = now
-    return [_invite(settings, tenant, sender, doc, s) for s in waiting]  # same link as before: tokens are deterministic
+    # same link as before (tokens are deterministic); link signers get it again from the sender
+    return [m for s in waiting if (m := _invite(settings, tenant, sender, doc, s))]
 
 
 @router.post("/api/documents/{document_id}/remind")
@@ -277,6 +306,8 @@ async def remind(
         raise HTTPException(409, "Ce document n'est pas en cours de signature")
     mails = await remind_waiting(session, request.app.state.settings, tenant, user, doc, clock.now(),
                                  {"user_id": str(user.id)}, **_audit(request))
+    # the sender's own reminder (not the daily job) unblocks a link locked by wrong phone numbers
+    await session.execute(update(Signer).where(Signer.document_id == doc.id).values(verify_attempts=0))
     await session.flush()
     await _commit_then_mail(session, background, mailer, tenant, mails)
     return {"reminded": len(mails)}

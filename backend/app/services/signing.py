@@ -85,9 +85,10 @@ def _png_ok(data: bytes) -> bool:
     return True
 
 
+APPROVAL = {"receipt": "Cochez « J'ai bien reçu ce document » pour signer"}
+
+
 async def _validate(p: SignIn) -> tuple[str, str, bytes | None, str | None]:
-    if p.approved is not True:
-        raise HTTPException(422, "Cochez « Lu et approuvé » pour signer")
     full_name, place = p.full_name.strip(), p.place.strip()
     if not 1 <= len(full_name) <= 100:
         raise HTTPException(422, "Indiquez votre nom complet (100 caractères maximum)")
@@ -179,6 +180,8 @@ async def sign(session: AsyncSession, signer: Signer, payload: SignIn, ip: str |
                storage: Storage, settings: Settings) -> Document:
     full_name, place, png, typed = await _validate(payload)
     doc = await _locked(session, signer)  # identity (advanced level) is checked by the route, at opening
+    if payload.approved is not True:  # the box reads « Lu et approuvé », or « J'ai bien reçu » for a receipt
+        raise HTTPException(422, APPROVAL.get(doc.mode, "Cochez « Lu et approuvé » pour signer"))
 
     signers = list((await session.execute(select(Signer).where(
         Signer.document_id == doc.id, Signer.role == "signer").order_by(Signer.position))).scalars())
@@ -188,6 +191,9 @@ async def sign(session: AsyncSession, signer: Signer, payload: SignIn, ip: str |
     else:
         zone = auto_zone(index, len(signers))
     base = await latest_version(session, doc.id)
+    read = len(set(signer.pages_viewed))
+    if doc.mode == "read_required" and read < base.page_count:
+        raise HTTPException(422, f"Lisez toutes les pages avant de signer ({read} sur {base.page_count})")
     seq = (await session.execute(select(func.max(DocumentVersion.seq))
                                  .where(DocumentVersion.document_id == doc.id))).scalar_one() + 1
     now = clock.now()
@@ -197,7 +203,7 @@ async def sign(session: AsyncSession, signer: Signer, payload: SignIn, ip: str |
         if doc.initials_each_page:
             pdf = initial_all_pages(pdf, initials(full_name), slot=index)
         return stamp(pdf, zone, signature_png=png, typed_name=typed, full_name=full_name, place=place,
-                     signed_at=now, ref=doc.ref)
+                     signed_at=now, ref=doc.ref, receipt=doc.mode == "receipt")
 
     pdf = await run_in_threadpool(render)
     key = version_key(doc.tenant_id, doc.id, seq, "signed")
@@ -212,7 +218,7 @@ async def sign(session: AsyncSession, signer: Signer, payload: SignIn, ip: str |
                       data={"pages_viewed": viewed, "page_count": base.page_count,
                             "skipped_reading": len(viewed) < base.page_count,
                             "method": "draw" if png is not None else "type",
-                            "level": doc.signature_level, "full_name": full_name, "place": place}))
+                            "level": doc.signature_level, "mode": doc.mode, "full_name": full_name, "place": place}))
     if all(s.status == "signed" for s in signers):
         await finalize(session, doc, storage=storage, settings=settings)
     await session.flush()
@@ -237,6 +243,8 @@ async def refuse(session: AsyncSession, signer: Signer, reason: str, ip: str | N
     if not 5 <= len(reason) <= 1000:
         raise HTTPException(422, "Le motif du refus doit contenir entre 5 et 1000 caractères")
     doc = await _locked(session, signer)
+    if doc.mode == "receipt":
+        raise HTTPException(409, "Un accusé de réception ne peut pas être refusé")
     signer.status, signer.refuse_reason = "refused", reason
     doc.status = "refused"
     session.add(Event(tenant_id=doc.tenant_id, document_id=doc.id, signer_id=signer.id, type="refused", ip=ip,

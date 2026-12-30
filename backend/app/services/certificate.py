@@ -64,8 +64,11 @@ def certificate_pdf(document: Document, signers: list[Signer], events: list[Even
         signed = by_signer.get((s.id, "signed"))
         data = signed.data if signed else {}
         viewed, total = len(data.get("pages_viewed", [])), data.get("page_count", 0)
-        reading = (f"a signé sans lire toutes les pages ({viewed} sur {total})" if viewed < total
-                   else f"a lu les {total} pages")
+        if data.get("mode", document.mode) == "receipt":
+            reading = f"a accusé réception du document ({viewed} page{'s' if viewed > 1 else ''} lue{'s' if viewed > 1 else ''} avant de signer)"
+        else:
+            reading = (f"a signé sans lire toutes les pages ({viewed} sur {total})" if viewed < total
+                       else f"a lu les {total} pages")
         verified = by_signer.get((s.id, "identity_verified"))
         otp = by_signer.get((s.id, "otp_verified"))  # documents signed before verification at opening
         contact = mask_email(s.email) if s.email else f"téléphone {mask_phone(s.phone)}"

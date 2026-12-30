@@ -75,7 +75,7 @@ async def test_wrong_phone_blocks_after_five_tries_until_reminder(sent_doc, publ
         r = await c.post(f"/api/sign/{t}/verify", json={"phone": "0102030405"})
         assert r.status_code == 400 and r.json()["detail"].startswith("Ce numéro ne correspond pas")
     r = await c.post(f"/api/sign/{t}/verify", json={"phone": "+2250701020304"})
-    assert (r.status_code, r.json()["detail"]) == (429, "Trop d'essais. Demandez à Collaborateur Test de vous renvoyer le lien.")
+    assert (r.status_code, r.json()["detail"]) == (429, "Trop d'essais. Demandez à Collaborateur Test de débloquer votre lien.")
     sender = sent_doc.client
     assert (await sender.post(f"/api/documents/{doc}/remind")).status_code == 200
     assert (await c.post(f"/api/sign/{t}/verify", json={"phone": "+2250701020304"})).status_code == 204
@@ -114,3 +114,34 @@ def test_cookie_signature(settings):
     assert not cookie_ok(settings, b, value, now=2000)
     assert not cookie_ok(settings, a, value, now=1000 + 13 * 3600)
     assert not cookie_ok(settings, a, "abc", now=2000)
+
+
+async def test_link_signer_comes_back_later_for_the_sealed_copy(sent_doc, public_client):
+    other = {"full_name": "Koffi", "email": "koffi@x.ci", "role": "signer"}
+    t, doc = await sent_doc(level="advanced", sequential=False, recipients=[LINK, other])
+    c = await public_client("lesmetis")
+    assert (await c.post(f"/api/sign/{t}/verify", json={"phone": "0701020304"})).status_code == 204
+    assert (await c.post(f"/api/sign/{t}/sign", json=SIGN)).status_code == 200
+    later = await public_client("lesmetis")  # another phone, or the 12 h proof has expired
+    d = (await later.get(f"/api/sign/{t}")).json()
+    assert d["verification"]["required"] is True and d["signer"]["status"] == "signed"
+    assert (await later.post(f"/api/sign/{t}/verify", json={"phone": "+225 07 01 02 03 04"})).status_code == 204
+    assert (await later.get(f"/api/sign/{t}/pdf")).status_code == 200
+
+
+async def test_sender_sees_blocked_link_and_unblocks_only_it(sent_doc, public_client, outbox):
+    t, doc = await sent_doc(level="advanced", sequential=False, recipients=[LINK])
+    c = await public_client("lesmetis")
+    for _ in range(5):
+        await c.post(f"/api/sign/{t}/verify", json={"phone": "0102030405"})
+    r = await c.post(f"/api/sign/{t}/verify", json={"phone": "0701020304"})
+    assert (r.status_code, r.json()["detail"]) == (429, "Trop d'essais. Demandez à Collaborateur Test de débloquer votre lien.")
+    sender = sent_doc.client
+    [s] = (await sender.get(f"/api/documents/{doc}")).json()["signers"]
+    assert s["verify_blocked"] is True
+    sent_before = len(outbox)
+    assert (await sender.post(f"/api/documents/{doc}/signers/{s['id']}/unblock")).status_code == 204
+    assert len(outbox) == sent_before  # nobody is emailed
+    [s] = (await sender.get(f"/api/documents/{doc}")).json()["signers"]
+    assert s["verify_blocked"] is False
+    assert (await c.post(f"/api/sign/{t}/verify", json={"phone": "0701020304"})).status_code == 204

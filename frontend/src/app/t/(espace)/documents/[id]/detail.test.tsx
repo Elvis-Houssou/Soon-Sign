@@ -15,7 +15,7 @@ vi.mock("next/navigation", () => ({ useRouter: () => ({ push, refresh: vi.fn() }
 
 const awa = { id: "s1", position: 1, full_name: "Awa Koné", email: "awa@x.ci", phone: null, role: "signer", status: "signed",
   signed_at: "2026-12-08T10:15:00Z", refuse_reason: null, pages_viewed: [1, 2], channel: "email" as const,
-  opened_at: "2026-12-08T10:00:00Z", sign_url: null };
+  opened_at: "2026-12-08T10:00:00Z", sign_url: null, verify_blocked: false };
 const base = (over: Partial<DocDetail> = {}): DocDetail => ({
   id: "d1", ref: "SS-2026-00001", title: "Contrat 2027", status: "completed", folder_id: null, signature_level: "advanced",
   mode: "approval", watchers: [], can_edit: true,
@@ -140,5 +140,13 @@ describe("détail du document", () => {
     expect(screen.queryByRole("button", { name: /Retirer Marie/ })).toBeNull();
     expect(screen.getByText("Accusé de réception")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "WhatsApp" })).toHaveAttribute("href", expect.stringContaining(encodeURIComponent("https://x/s/tok")));
+  });
+
+  it("lien bloqué après 5 numéros faux : l'expéditeur le débloque", async () => {
+    serve(base({ status: "sent", signers: [{ ...awa, status: "notified", signed_at: null, channel: "link", verify_blocked: true }] }));
+    render(<Detail id="d1" isAdmin={false} />);
+    expect(await screen.findByText(/Lien bloqué : 5 numéros incorrects/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Débloquer" }));
+    expect(api).toHaveBeenCalledWith("/api/documents/d1/signers/s1/unblock", { method: "POST" });
   });
 });

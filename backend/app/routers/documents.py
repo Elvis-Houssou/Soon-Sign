@@ -17,7 +17,7 @@ from app.refs import next_ref
 from app.routers.auth import Mail, _commit_then_mail, _link, valid_email
 from app.security import current_user, hash_token, signer_link_token
 from app.services import convert
-from app.services.verify import valid_phone
+from app.services.verify import MAX_PHONE_ATTEMPTS, valid_phone
 from app.storage import Storage, get_storage, version_key
 from app.tenancy import current_tenant, TENANT_DB
 
@@ -322,6 +322,17 @@ async def watcher_emails(session: AsyncSession, document_id: UUID) -> list[tuple
     return [tuple(r) for r in (await session.execute(q)).all()]
 
 
+@router.post("/api/documents/{document_id}/signers/{signer_id}/unblock", status_code=204)
+async def unblock_signer(document_id: UUID, signer_id: UUID, user: User = Depends(current_user),
+                         session: AsyncSession = TENANT_DB) -> None:
+    """After too many wrong phone numbers, the sender gives this one link its tries back (nobody is emailed)."""
+    doc = await _locked_doc(session, user, document_id)
+    r = await session.execute(update(Signer).where(Signer.id == signer_id, Signer.document_id == doc.id)
+                              .values(verify_attempts=0).returning(Signer.id))
+    if r.first() is None:
+        raise HTTPException(404, "Destinataire introuvable")
+
+
 @router.post("/api/documents/{document_id}/remind")
 async def remind(
     document_id: UUID,
@@ -512,7 +523,7 @@ async def document_detail(
         "signers": [{"id": s.id, "position": s.position, "full_name": s.full_name, "email": s.email, "phone": s.phone,
                      "role": s.role, "status": s.status, "signed_at": s.signed_at, "refuse_reason": s.refuse_reason,
                      "pages_viewed": s.pages_viewed, "channel": s.channel, "opened_at": opened.get(s.id),
-                     "sign_url": link(s)} for s in signers],
+                     "sign_url": link(s), "verify_blocked": s.verify_attempts >= MAX_PHONE_ATTEMPTS} for s in signers],
         "watchers": [{"id": str(uid), "full_name": name} for uid, name in watchers],
         "can_edit": editable,
         "versions": [{"id": v.id, "seq": v.seq, "kind": v.kind, "label": v.label, "sha256": v.sha256,

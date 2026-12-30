@@ -101,7 +101,8 @@ export function SignFlow({ token }: { token: string }) {
   const signed = (completed: boolean) => {
     if (receipt) { setSheet(null); setJustSigned(true); return; }
     setEnd({ ok: true, title: "Document signé", download: `${base}/pdf`,
-      text: completed ? "Tous les signataires ont signé. Une copie signée est envoyée par email à ceux qui en ont un." : "Vous pouvez télécharger votre exemplaire dès maintenant." });
+      text: completed ? "Tous les signataires ont signé. Une copie signée est envoyée par email à ceux qui en ont un."
+        : "Cet exemplaire contient les signatures faites jusqu'ici. Revenez sur ce lien quand tout le monde aura signé pour télécharger la version finale." });
   };
 
   const width = Math.round(baseW * ZOOMS[zoom]);

@@ -135,7 +135,7 @@ async def viewed(body: ViewedIn, request: Request, target: tuple[Signer, Documen
 
 
 @router.post("/otp", status_code=204)
-async def otp(request: Request, background: BackgroundTasks, target: tuple[Signer, Document] = Depends(_target),
+async def otp(request: Request, background: BackgroundTasks, target: tuple[Signer, Document] = Depends(_reader),
               tenant: Tenant = Depends(current_tenant), session: AsyncSession = TENANT_DB,
               mailer: Mailer = Depends(get_mailer)) -> None:
     signer, doc = target
@@ -156,7 +156,7 @@ class VerifyIn(BaseModel):
 
 
 @router.post("/verify", status_code=204)
-async def verify_identity(body: VerifyIn, request: Request, target: tuple[Signer, Document] = Depends(_target),
+async def verify_identity(body: VerifyIn, request: Request, target: tuple[Signer, Document] = Depends(_reader),
                           session: AsyncSession = TENANT_DB) -> Response:
     signer, doc = target
     settings = request.app.state.settings

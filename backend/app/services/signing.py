@@ -74,6 +74,16 @@ async def _locked(session: AsyncSession, signer: Signer) -> Document:
     return doc
 
 
+async def _locked_reader(session: AsyncSession, signer: Signer) -> Document:
+    """Like _locked, for identity checks: a signer who has signed may prove who they are again to read their copy."""
+    doc = await lock_document(session, signer.document_id)
+    await session.refresh(signer)
+    pending = doc.status == "sent" and signer.status in SIGNABLE
+    if not pending and not (signer.status == "signed" and doc.status in ("sent", "completed")):
+        raise HTTPException(409, "Signature déjà en cours ou terminée")
+    return doc
+
+
 def _png_ok(data: bytes) -> bool:
     try:
         with Image.open(io.BytesIO(data)) as img:
@@ -115,7 +125,7 @@ async def _validate(p: SignIn) -> tuple[str, str, bytes | None, str | None]:
 
 async def check_code(session: AsyncSession, signer: Signer, code: str | None, settings: Settings) -> None:
     """Email code typed at opening; once right, it is spent (the browser keeps the proof)."""
-    await _locked(session, signer)
+    await _locked_reader(session, signer)
     await _check_otp(session, signer, code, settings)
     signer.otp_hash = None
 
@@ -126,10 +136,10 @@ async def check_phone(session: AsyncSession, signer: Signer, doc: Document, type
     from app.models import User
     from app.services.verify import MAX_PHONE_ATTEMPTS, phone_matches
 
-    await _locked(session, signer)
+    await _locked_reader(session, signer)
     if signer.verify_attempts >= MAX_PHONE_ATTEMPTS:
         sender = await session.get(User, doc.created_by)
-        raise HTTPException(429, f"Trop d'essais. Demandez à {sender.full_name} de vous renvoyer le lien.")
+        raise HTTPException(429, f"Trop d'essais. Demandez à {sender.full_name} de débloquer votre lien.")
     if phone_matches(signer, typed):
         return
     signer.verify_attempts += 1
@@ -158,7 +168,7 @@ async def _check_otp(session: AsyncSession, signer: Signer, code: str | None, se
 
 async def request_otp(session: AsyncSession, signer: Signer, settings: Settings, ip: str | None,
                       ua: str | None) -> str:
-    doc = await _locked(session, signer)
+    doc = await _locked_reader(session, signer)
     if doc.signature_level != "advanced":
         raise HTTPException(400, "Ce document ne nécessite pas de code")
     now, ttl = clock.now(), timedelta(minutes=settings.otp_ttl_minutes)

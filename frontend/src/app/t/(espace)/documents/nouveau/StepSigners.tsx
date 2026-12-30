@@ -124,8 +124,10 @@ export function StepSigners({ initial, onBack, onNext }: { initial: Draft; onBac
         </div>
       </div>
       {colleagues.length > 0 && (
-        <details className="panel opt" open={d.watchers.length > 0}>
-          <summary><h3 style={{ display: "inline" }}>Mettre des collègues en suivi (facultatif)</h3></summary>
+        // Uncontrolled: a controlled `open` fights the user's own toggling and closes the panel on each tick.
+        <details className="panel opt">
+          <summary><h3 style={{ display: "inline" }}>Mettre des collègues en suivi (facultatif)</h3>
+            {d.watchers.length > 0 && <span className="tag">{d.watchers.length} choisi{d.watchers.length > 1 ? "s" : ""}</span>}</summary>
           <p className="hint">Ils voient le document et son avancement, et reçoivent un email à chaque signature. Ils ne peuvent rien modifier.</p>
           <div className="chips">
             {colleagues.map((c) => {

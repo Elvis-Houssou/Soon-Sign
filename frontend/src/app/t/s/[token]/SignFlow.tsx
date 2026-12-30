@@ -70,11 +70,16 @@ export function SignFlow({ token }: { token: string }) {
   useEffect(() => {
     if (!n || end) return;
     const timers = new Map<number, ReturnType<typeof setTimeout>>();
+    const ratios = new Map<number, number>();
     const io = new IntersectionObserver((entries) => {
+      for (const e of entries) ratios.set(Number((e.target as HTMLElement).dataset.page), e.isIntersecting ? e.intersectionRatio : 0);
+      // the current page is the most visible one: a page scrolling away still reports ~0.69 and must not win
+      let best = 0, bestRatio = 0;
+      ratios.forEach((r, p) => { if (r > bestRatio) { best = p; bestRatio = r; } });
+      if (best) setCurrent(best);
       for (const e of entries) {
         const p = Number((e.target as HTMLElement).dataset.page);
         if (e.isIntersecting && e.intersectionRatio >= 0.4) {
-          setCurrent(p);
           if (seen.current.has(p) || timers.has(p)) continue;
           timers.set(p, setTimeout(() => {
             timers.delete(p);
@@ -87,7 +92,7 @@ export function SignFlow({ token }: { token: string }) {
           timers.delete(p);
         }
       }
-    }, { threshold: [0, 0.4, 0.7] });
+    }, { threshold: [0, 0.2, 0.4, 0.6, 0.8, 1] });
     document.querySelectorAll("[data-page]").forEach((el) => io.observe(el));
     return () => { io.disconnect(); timers.forEach(clearTimeout); };
   }, [n, base, end, done]);
@@ -159,10 +164,10 @@ export function SignFlow({ token }: { token: string }) {
       {!done && <div className="actions">
         <div className="in">
           {receipt ? (<>
-            <p className="txt">Confirmez que vous avez bien reçu ce document. Vous pourrez le lire ensuite.</p>
+            <p className="txt keep">Confirmez que vous avez bien reçu ce document. Vous pourrez le lire ensuite.</p>
             <div className="btns"><button type="button" className="btn" onClick={() => setSheet("sign")}>Accuser réception</button></div>
           </>) : (<>
-            <p className="txt">{mustRead ? `Lisez toutes les pages pour pouvoir signer (${read} sur ${n}).` : "Vous pouvez lire le document avant de signer, ou signer directement."}</p>
+            <p className={mustRead ? "txt keep" : "txt"}>{mustRead ? `Lisez toutes les pages pour pouvoir signer (${read} sur ${n}).` : d.document.mode === "read_required" ? "Vous avez lu toutes les pages. Vous pouvez signer." : "Vous pouvez lire le document avant de signer, ou signer directement."}</p>
             <div className="btns">
               <button type="button" className="btn quiet" onClick={() => setSheet("refuse")}>Refuser</button>
               {d.document.mode === "approval" && <button type="button" className="btn ghost" onClick={() => setSheet("sign")}>Passer et signer</button>}

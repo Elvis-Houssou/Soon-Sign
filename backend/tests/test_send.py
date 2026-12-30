@@ -301,3 +301,12 @@ async def test_watchers_must_be_active_colleagues(member_login, draft_doc, make_
     for bad in (other.user.id, gone.id, c.user.id, uuid.uuid4()):
         r = await c.post(f"/api/documents/{d}/send", json=send_body(["a@x.ci"], watchers=[str(bad)]))
         assert (r.status_code, r.json()["detail"]) == (422, "Collègue introuvable ou désactivé")
+
+
+def test_link_origin_for_local_testing():
+    from app.config import Settings
+    from app.models import Tenant
+    from app.routers.auth import _link
+    t = Tenant(slug="emetis")
+    assert _link(Settings(), t, "s", "tok") == "https://emetis.soonsign.ci/s/tok"
+    assert _link(Settings(link_origin="http://{slug}.localhost:3000"), t, "s", "tok") == "http://emetis.localhost:3000/s/tok"

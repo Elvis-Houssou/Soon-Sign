@@ -147,7 +147,7 @@ async def otp(request: Request, background: BackgroundTasks, target: tuple[Signe
     html = render("otp", tenant=tenant, code=code, full_name=signer.full_name, title=doc.title,
                   minutes=settings.otp_ttl_minutes)
     await _commit_then_mail(session, background, mailer, tenant,
-                            [(signer.email, f"{tenant.app_name} : votre code de signature", html)])
+                            [(signer.email, f"{tenant.app_name} : votre code pour ouvrir le document", html)])
 
 
 class VerifyIn(BaseModel):

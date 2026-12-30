@@ -108,9 +108,28 @@ h3{font-size:1rem;font-weight:600}
 .error{color:var(--refus);font-size:.88rem}
 .stack{display:grid;gap:14px}
 .row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
-dialog{border:0;border-radius:10px;padding:0;max-width:min(480px,calc(100% - 32px));box-shadow:0 24px 60px -20px rgba(23,26,38,.45)}
+/* the reset above drops the UA margin:auto that centres a modal <dialog>; restore it */
+dialog{border:0;border-radius:14px;padding:0;margin:auto;width:min(520px,calc(100% - 32px));max-width:none;max-height:calc(100dvh - 48px);overflow-y:auto;overscroll-behavior:contain;background:var(--blanc);color:inherit;box-shadow:0 24px 60px -20px rgba(23,26,38,.45)}
+dialog[open]{animation:dlg-in .18s ease-out}
 dialog::backdrop{background:rgba(23,26,38,.45)}
+html:has(dialog[open]){overflow:hidden}
 dialog .dlg{padding:24px;display:grid;gap:16px}
+dialog .dlg{position:relative}
+dialog .dlg h2{font-size:1.15rem}
+dialog .grab{display:none}
+.sr-close{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.sr-close:focus-visible{width:auto;height:auto;clip-path:none;top:12px;right:12px;padding:6px 10px;border-radius:8px;background:var(--trait-2);border:0;font:inherit;font-size:.85rem}
+@keyframes dlg-in{from{opacity:0;transform:translateY(8px) scale(.98)}}
+/* phones: bottom drawer */
+@media (max-width:560px){
+  dialog{margin:auto 0 0;width:100%;max-height:92dvh;border-radius:18px 18px 0 0;box-shadow:0 -12px 40px -16px rgba(23,26,38,.4)}
+  dialog[open]{animation:drawer-in .24s cubic-bezier(.2,.8,.2,1)}
+  dialog .dlg{padding:0 18px calc(20px + env(safe-area-inset-bottom))}
+  dialog .grab{display:grid;place-items:center;height:26px;margin:0 -18px -6px;cursor:grab;touch-action:none}
+  dialog .grab span{width:40px;height:5px;border-radius:3px;background:var(--trait)}
+}
+@keyframes drawer-in{from{transform:translateY(100%)}}
+@media (prefers-reduced-motion:reduce){dialog[open]{animation:none}}
 /* Connexion (maquettes/connexion.html) */
 .split{display:grid;grid-template-columns:1fr 1fr;min-height:100vh}
 .brandside{background:var(--brand);color:#fff;padding:48px;display:flex;flex-direction:column;justify-content:space-between;position:relative;overflow:hidden}
@@ -128,7 +147,8 @@ dialog .dlg{padding:24px;display:grid;gap:16px}
 /* Tableau de bord (maquettes/tableau-de-bord.html) */
 .facts{display:flex;flex-wrap:wrap;gap:10px 28px;margin:-8px 0 24px;color:var(--gris)}
 .facts b{color:var(--graphite);font-size:1.05rem}
-.filters{display:flex;gap:4px;border-bottom:1px solid var(--trait);overflow-x:auto;align-items:center}
+.filters{display:flex;flex-wrap:wrap;gap:4px;border-bottom:1px solid var(--trait);align-items:center}
+.filters [role="tablist"]{overflow-x:auto;min-width:0;max-width:100%}
 .filters button{border:0;background:none;padding:12px 14px;font-weight:600;color:var(--gris);border-bottom:2px solid transparent;cursor:pointer;white-space:nowrap}
 .filters button[aria-selected="true"]{color:var(--graphite);border-color:var(--brand)}
 .filters .search{margin-left:auto;padding:6px 10px}
@@ -255,7 +275,7 @@ tr:hover .rowact,tr:focus-within .rowact{opacity:1}
 .actions .in{max-width:720px;margin:0 auto;display:flex;align-items:center;gap:10px;flex-wrap:wrap}
 .actions .txt{flex:1 1 220px;font-size:.88rem;color:var(--gris)}
 .actions .btns{display:flex;gap:8px;flex:1 1 auto;justify-content:flex-end}
-@media (max-width:560px){.actions .txt{display:none}.actions .btns .btn{flex:1;padding-inline:10px}.actions .btns .quiet{flex:0}}
+@media (max-width:560px){.actions .txt:not(.keep){display:none}.actions .txt.keep{flex-basis:100%;margin:0}.actions .btns .btn{flex:1;padding-inline:10px}.actions .btns .quiet{flex:0}}
 .approve{display:flex;gap:12px;align-items:flex-start;border:1.5px solid var(--trait);border-radius:10px;padding:14px;cursor:pointer}
 .approve:has(input:checked){border-color:var(--tampon);background:#F7F2FC}
 .approve input{width:20px;height:20px;accent-color:var(--tampon);margin-top:2px;flex:none}

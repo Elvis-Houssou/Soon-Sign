@@ -65,7 +65,8 @@ def check_invitee(email: str, full_name: str) -> None:
 
 
 def _link(settings: Settings, tenant: Tenant, path: str, token: str) -> str:
-    return f"https://{tenant.slug}.{settings.platform_domain}/{path}/{token}"
+    origin = settings.link_origin.format(slug=tenant.slug) if settings.link_origin else f"https://{tenant.slug}.{settings.platform_domain}"
+    return f"{origin}/{path}/{token}"
 
 
 async def _send_quietly(mailer: Mailer, to: str, subject: str, html: str, tenant: Tenant,

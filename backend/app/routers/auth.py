@@ -186,6 +186,14 @@ async def team(_: User = Depends(require_admin), session: AsyncSession = TENANT_
             for u in users]
 
 
+@router.get("/api/colleagues")
+async def colleagues(user: User = Depends(current_user), session: AsyncSession = TENANT_DB) -> list[dict]:
+    """Active colleagues anyone may put on a document as watchers (names only)."""
+    q = (select(User.id, User.full_name).where(User.disabled_at.is_(None), User.password_hash.is_not(None),
+                                              User.id != user.id).order_by(User.full_name))
+    return [{"id": str(uid), "full_name": name} for uid, name in await session.execute(q)]
+
+
 @router.post("/api/team/invite", status_code=201)
 async def invite(body: Invite, request: Request, background: BackgroundTasks, _: User = Depends(require_admin),
                  tenant: Tenant = Depends(current_tenant), session: AsyncSession = TENANT_DB,

@@ -243,7 +243,7 @@ async def export_folder(
         children = {f for f, p in parents.items() if p in subtree}
         grew = not children <= subtree
         subtree |= children
-    docs = (await session.execute(visible(select(Document), user).where(
+    docs = (await session.execute(visible(select(Document), user, watching=True).where(
         Document.folder_id.in_(subtree), Document.status == "completed", Document.deleted_at.is_(None))
         .order_by(Document.ref))).scalars().all()
     users = dict((await session.execute(select(User.id, User.full_name))).tuples().all())

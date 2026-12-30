@@ -8,7 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app import clock
 from app.mailer import Mailer, get_mailer, render
 from app.models import Document, DocumentVersion, Event, Signer, Tenant, User
-from app.routers.documents import Mail, _audit, _commit_then_mail, _invite
+from app.routers.documents import Mail, _audit, _commit_then_mail, _invite, watcher_emails
 from app.security import hash_token
 from app.services import signing, verify
 from app.services.certificate import mask_email
@@ -189,10 +189,11 @@ async def sign(body: signing.SignIn, request: Request, background: BackgroundTas
     sender = await session.get(User, doc.created_by)
     name = body.full_name.strip()
     mails: list[Mail] = []
-    if doc.status != "completed":  # on completion the sender gets the final copies instead
-        mails.append((sender.email, f"{name} a signé « {doc.title} »",
-                      render("signed_notice", tenant=tenant, sender=sender.full_name, full_name=name,
-                             title=doc.title, ref=doc.ref)))
+    watchers = await watcher_emails(session, doc.id)
+    if doc.status != "completed":  # on completion the sender and watchers get the final copies instead
+        mails += [(email, f"{name} a signé « {doc.title} »",
+                   render("signed_notice", tenant=tenant, sender=who, full_name=name, title=doc.title, ref=doc.ref))
+                  for email, who in [(sender.email, sender.full_name), *watchers]]
     nxt = await signing.notify_next(session, doc)
     if nxt is not None and (mail := _invite(request.app.state.settings, tenant, sender, doc, nxt)):
         mails.append(mail)
@@ -202,6 +203,8 @@ async def sign(body: signing.SignIn, request: Request, background: BackgroundTas
                                           .order_by(Signer.position))).scalars()
         recipients = {s.email.lower(): s.full_name for s in everyone if s.email}  # signers and cc; link signers may have none
         recipients.setdefault(sender.email.lower(), sender.full_name)
+        for email, who in watchers:
+            recipients.setdefault(email.lower(), who)
         mails += [(email, f"« {doc.title} » est signé par tous",
                    render("completed", tenant=tenant, full_name=full_name, title=doc.title, ref=doc.ref), files)
                   for email, full_name in recipients.items()]

@@ -54,7 +54,7 @@ async def test_member_sees_own_documents_admin_sees_all(admin_login, login_as, d
     assert {i["id"] for i in (await a.get("/api/documents")).json()["items"]} == {da, dm}
     assert (await m.get(f"/api/documents/{da}")).status_code == 404
     item = (await a.get("/api/documents")).json()["items"][0]
-    assert set(item) == {"id", "ref", "title", "status", "signers_done", "signers_total", "updated_at"}
+    assert set(item) == {"id", "ref", "title", "status", "signers_done", "signers_total", "updated_at", "signers", "watching"}
 
 
 async def test_search_by_signer_name(admin_login, draft_doc):
@@ -71,9 +71,9 @@ async def test_search_by_signer_name(admin_login, draft_doc):
     ref = (await c.get(f"/api/documents/{d2}")).json()["ref"]
     assert ids(await c.get("/api/documents", params={"q": ref})) == [d2]
     r = await c.get("/api/documents", params={"status": "sent"})
-    assert ids(r) == [d1] and r.json()["items"][0] | {"updated_at": None} == {
+    assert ids(r) == [d1] and r.json()["items"][0] | {"updated_at": None, "signers": None} == {
         "id": d1, "ref": r.json()["items"][0]["ref"], "title": "Bail commercial", "status": "sent",
-        "signers_done": 0, "signers_total": 1, "updated_at": None}
+        "signers_done": 0, "signers_total": 1, "updated_at": None, "signers": None, "watching": False}
 
 
 async def test_detail_lists_versions_in_order(admin_login, completed_doc):

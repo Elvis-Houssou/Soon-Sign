@@ -5,7 +5,7 @@ from uuid import UUID, uuid4
 from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field
-from sqlalchemy import Select, exists, func, or_, select, update
+from sqlalchemy import Select, delete, exists, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app import clock
@@ -291,6 +291,37 @@ async def remind_waiting(session: AsyncSession, settings: Settings, tenant: Tena
     return [m for s in waiting if (m := _invite(settings, tenant, sender, doc, s))]
 
 
+class WatcherIn(BaseModel):
+    user_id: UUID
+
+
+@router.post("/api/documents/{document_id}/watchers", status_code=204)
+async def add_watcher(document_id: UUID, body: WatcherIn, user: User = Depends(current_user),
+                      session: AsyncSession = TENANT_DB) -> None:
+    doc = await _locked_doc(session, user, document_id)
+    creator = await session.get(User, doc.created_by)
+    await _check_watchers(session, creator, [body.user_id])
+    if (await session.execute(select(DocumentWatcher).where(DocumentWatcher.document_id == doc.id,
+                                                            DocumentWatcher.user_id == body.user_id))).first() is None:
+        session.add(DocumentWatcher(tenant_id=doc.tenant_id, document_id=doc.id, user_id=body.user_id))
+        await session.flush()
+
+
+@router.delete("/api/documents/{document_id}/watchers/{user_id}", status_code=204)
+async def remove_watcher(document_id: UUID, user_id: UUID, user: User = Depends(current_user),
+                         session: AsyncSession = TENANT_DB) -> None:
+    doc = await _locked_doc(session, user, document_id)
+    await session.execute(delete(DocumentWatcher).where(DocumentWatcher.document_id == doc.id,
+                                                        DocumentWatcher.user_id == user_id))
+
+
+async def watcher_emails(session: AsyncSession, document_id: UUID) -> list[tuple[str, str]]:
+    """(email, name) of the active colleagues following the document."""
+    q = (select(User.email, User.full_name).join(DocumentWatcher, DocumentWatcher.user_id == User.id)
+         .where(DocumentWatcher.document_id == document_id, User.disabled_at.is_(None)))
+    return [tuple(r) for r in (await session.execute(q)).all()]
+
+
 @router.post("/api/documents/{document_id}/remind")
 async def remind(
     document_id: UUID,
@@ -335,14 +366,26 @@ async def cancel(
 PAGE_SIZE = 20
 
 
-def visible(q: Select, user: User) -> Select:
-    """A member sees only the documents they created; purged tombstones are never shown."""
+def watched_by(user: User):
+    return exists().where(DocumentWatcher.document_id == Document.id, DocumentWatcher.user_id == user.id)
+
+
+def visible(q: Select, user: User, watching: bool = False) -> Select:
+    """A member sees the documents they created, and with watching=True (reading only) those they follow;
+    purged tombstones are never shown."""
     q = q.where(Document.status != "purged")
-    return q if user.role == "admin" else q.where(Document.created_by == user.id)
+    if user.role == "admin":
+        return q
+    return q.where(or_(Document.created_by == user.id, watched_by(user)) if watching else Document.created_by == user.id)
+
+
+def can_edit(doc: Document, user: User) -> bool:
+    return user.role == "admin" or doc.created_by == user.id
 
 
 async def visible_doc(session: AsyncSession, user: User, document_id: UUID, lock: bool = False) -> Document:
-    q = visible(select(Document).where(Document.id == document_id), user)
+    """lock=True is for changes: the sender or an admin only. Reading also lets a watcher in."""
+    q = visible(select(Document).where(Document.id == document_id), user, watching=not lock)
     doc = (await session.execute(q.with_for_update() if lock else q)).scalar_one_or_none()
     if doc is None:
         raise HTTPException(404, "Document introuvable")
@@ -368,10 +411,16 @@ async def list_documents(
     folder_id: UUID | None = None,
     q: Annotated[str | None, Query(max_length=200)] = None,
     page: Annotated[int, Query(ge=1)] = 1,
+    filter: Literal["watching", "opened_unsigned"] | None = None,
     user: User = Depends(current_user),
     session: AsyncSession = TENANT_DB,
 ) -> dict:
-    query = visible(select(Document), user)
+    query = visible(select(Document), user, watching=True)
+    if filter == "watching":
+        query = query.where(watched_by(user))
+    elif filter == "opened_unsigned":  # someone opened the link and has not signed yet
+        query = query.where(Document.status == "sent", exists().where(
+            Signer.document_id == Document.id, Signer.role == "signer", Signer.status == "opened"))
     query = query.where(Document.deleted_at.is_not(None) if status == "trash" else Document.deleted_at.is_(None))
     if status not in (None, "trash"):
         query = query.where(Document.status == status)
@@ -389,16 +438,34 @@ async def list_documents(
                             Document.created_at)
     signers = select(func.count()).where(Signer.document_id == Document.id, Signer.role == "signer")
     done = signers.where(Signer.status == "signed")
-    rows = await session.execute(query.add_columns(updated, done.scalar_subquery(), signers.scalar_subquery())
-                                 .order_by(updated.desc(), Document.id).offset((page - 1) * PAGE_SIZE).limit(PAGE_SIZE))
+    rows = (await session.execute(query.add_columns(updated, done.scalar_subquery(), signers.scalar_subquery(),
+                                                    watched_by(user))
+                                  .order_by(updated.desc(), Document.id).offset((page - 1) * PAGE_SIZE).limit(PAGE_SIZE))).all()
+    progress = await _signer_progress(session, [d.id for d, *_ in rows])
     return {"total": total, "items": [
         {"id": str(d.id), "ref": d.ref, "title": d.title, "status": d.status, "signers_done": n_done,
-         "signers_total": n_total, "updated_at": at} for d, at, n_done, n_total in rows]}
+         "signers_total": n_total, "updated_at": at, "signers": progress.get(d.id, []),
+         "watching": bool(w) and d.created_by != user.id} for d, at, n_done, n_total, w in rows]}
+
+
+async def _signer_progress(session: AsyncSession, doc_ids: list[UUID]) -> dict[UUID, list[dict]]:
+    """Per document, each signer's state for the dashboard: opened_at is the first opening of their link."""
+    if not doc_ids:
+        return {}
+    opened = (select(func.min(Event.created_at)).where(Event.signer_id == Signer.id, Event.type == "opened")
+              .scalar_subquery())
+    q = (select(Signer.document_id, Signer.full_name, Signer.status, Signer.signed_at, opened)
+         .where(Signer.document_id.in_(doc_ids), Signer.role == "signer").order_by(Signer.document_id, Signer.position))
+    out: dict[UUID, list[dict]] = {}
+    for doc_id, name, status, signed_at, opened_at in await session.execute(q):
+        out.setdefault(doc_id, []).append({"full_name": name, "status": status, "opened_at": opened_at,
+                                           "signed_at": signed_at})
+    return out
 
 
 @router.get("/api/documents/stats")  # before /api/documents/{document_id}: "stats" is not a UUID
 async def stats(user: User = Depends(current_user), session: AsyncSession = TENANT_DB) -> dict:
-    base = visible(select(func.count()).select_from(Document), user).where(Document.deleted_at.is_(None))
+    base = visible(select(func.count()).select_from(Document), user, watching=True).where(Document.deleted_at.is_(None))
     pending = await session.scalar(base.where(Document.status == "sent"))
     month_start = abidjan(clock.now()).replace(day=1, hour=0, minute=0, second=0, microsecond=0)
     # sent_at is written with the 'sent' event, from the same clock as completed_at.
@@ -412,6 +479,7 @@ async def stats(user: User = Depends(current_user), session: AsyncSession = TENA
 @router.get("/api/documents/{document_id}")
 async def document_detail(
     document_id: UUID,
+    request: Request,
     user: User = Depends(current_user),
     tenant: Tenant = Depends(current_tenant),
     session: AsyncSession = TENANT_DB,
@@ -423,15 +491,30 @@ async def document_detail(
     events = (await session.execute(select(Event).where(Event.document_id == d.id)
                                     .order_by(Event.created_at, Event.id))).scalars()
     until = retention_end(d, tenant.retention_years)
+    editable = can_edit(d, user)
+    settings = request.app.state.settings
+    opened = dict((await session.execute(select(Event.signer_id, func.min(Event.created_at)).where(
+        Event.document_id == d.id, Event.type == "opened").group_by(Event.signer_id))).tuples().all())
+    watchers = (await session.execute(select(User.id, User.full_name).join(
+        DocumentWatcher, DocumentWatcher.user_id == User.id).where(DocumentWatcher.document_id == d.id)
+        .order_by(User.full_name))).all()
+
+    def link(s: Signer) -> str | None:  # the sender shares it themself: shown while it still works
+        live = editable and s.role == "signer" and s.channel == "link" and s.status in ("notified", "opened")
+        return _sign_url(settings, tenant, s) if live and d.status == "sent" else None
+
     return {
         "id": str(d.id), "ref": d.ref, "title": d.title, "status": d.status, "folder_id": d.folder_id,
-        "signature_level": d.signature_level, "placement": d.placement, "sequential": d.sequential,
+        "signature_level": d.signature_level, "mode": d.mode, "placement": d.placement, "sequential": d.sequential,
         "initials_each_page": d.initials_each_page, "message": d.message, "expires_at": d.expires_at,
         "created_by": d.created_by, "created_at": d.created_at, "sent_at": d.sent_at, "completed_at": d.completed_at,
         "deleted_at": d.deleted_at, "retention_until": until and abidjan(until).date(),
         "signers": [{"id": s.id, "position": s.position, "full_name": s.full_name, "email": s.email, "phone": s.phone,
                      "role": s.role, "status": s.status, "signed_at": s.signed_at, "refuse_reason": s.refuse_reason,
-                     "pages_viewed": s.pages_viewed} for s in signers],
+                     "pages_viewed": s.pages_viewed, "channel": s.channel, "opened_at": opened.get(s.id),
+                     "sign_url": link(s)} for s in signers],
+        "watchers": [{"id": str(uid), "full_name": name} for uid, name in watchers],
+        "can_edit": editable,
         "versions": [{"id": v.id, "seq": v.seq, "kind": v.kind, "label": v.label, "sha256": v.sha256,
                       "created_at": v.created_at} for v in versions],
         "events": [{"id": e.id, "type": e.type, "signer_id": e.signer_id, "ip": e.ip and str(e.ip),

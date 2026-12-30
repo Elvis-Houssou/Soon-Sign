@@ -30,15 +30,15 @@
         "-m",
         "uv",
         "run",
-        "--project",
+        "--directory",
         "backend",
+        "--env-file",
+        ".env.dev",
         "uvicorn",
         "app.main:create_app",
         "--factory",
         "--port",
-        "8000",
-        "--app-dir",
-        "backend"
+        "8000"
       ],
       "port": 8000
     },

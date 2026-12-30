@@ -14,6 +14,7 @@ class Settings(BaseSettings):
     console_database_url: str = _DB.format("soonsign_console:soonsign_console")
     migrations_database_url: str = _DB.format("owner:owner")
     platform_domain: str = "soonsign.ci"
+    link_origin: str = ""  # emailed/shared links; empty: https://{slug}.{platform_domain}. Local tests: http://{slug}.localhost:3000
     jwt_secret: str = "dev-secret-change-me"
     storage_backend: Literal["local", "s3"] = "local"
     storage_dir: Path = Path("var/storage")

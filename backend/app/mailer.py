@@ -1,6 +1,5 @@
 import base64
 import html as _html
-import logging
 import re
 from email.utils import formataddr
 from dataclasses import dataclass, field
@@ -11,7 +10,6 @@ from fastapi import Request
 from app.config import Settings
 from app.models import Tenant
 
-log = logging.getLogger(__name__)
 
 _LINK = re.compile(r"/(?:invitation|s|reinitialiser)/([A-Za-z0-9_-]+)")
 _OTP = re.compile(r"\b\d{6}\b")
@@ -38,7 +36,7 @@ TEMPLATES = {
     ),
     "otp": (
         '<p style="font-size:28px;letter-spacing:6px"><strong>{code}</strong></p>'
-        "<p>Bonjour {full_name}, voici votre code pour signer le document « {title} ».</p>"
+        "<p>Bonjour {full_name}, voici votre code pour ouvrir le document « {title} ».</p>"
         "<p>Ce code est valable {minutes} minutes. Ne le communiquez à personne.</p>"
     ),
     "cc_notice": (
@@ -105,13 +103,20 @@ class Mailer:
         raise NotImplementedError
 
 
+def _text(html: str) -> str:
+    """Readable console copy of an email: tags dropped, links kept."""
+    html = re.sub(r'<a [^>]*href="([^"]+)"[^>]*>(.*?)</a>', r"\2 (\1)", html, flags=re.S)
+    return re.sub(r"\n\s*\n+", "\n", _html.unescape(re.sub(r"<[^>]+>", "\n", html))).strip()
+
+
 class ConsoleMailer(Mailer):
     def __init__(self) -> None:
         self.outbox: list[OutboxMessage] = []
 
     async def send(self, to, subject, html, tenant, attachments=[]):  # noqa: B006
         self.outbox.append(OutboxMessage(to, subject, html, list(attachments)))
-        log.info("Email pour %s : %s\n%s", to, subject, html)
+        # print, not logging: no log handler is configured in dev, so codes and links never showed
+        print(f"--- Email pour {to} : {subject}\n{_text(html)}\n---", flush=True)
 
 
 class ResendMailer(Mailer):

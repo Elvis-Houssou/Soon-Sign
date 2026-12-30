@@ -41,6 +41,11 @@ TEMPLATES = {
         "<p>Bonjour {full_name}, voici votre code pour signer le document « {title} ».</p>"
         "<p>Ce code est valable {minutes} minutes. Ne le communiquez à personne.</p>"
     ),
+    "cc_notice": (
+        "<p>Bonjour {full_name},</p>"
+        "<p>{sender} vous a mis en copie du document « {title} », envoyé à {to}.</p>"
+        "<p>Vous recevrez la version signée par email dès que tout le monde aura signé.</p>"
+    ),
     "signed_notice": (
         "<p>Bonjour {sender},</p>"
         "<p>{full_name} a signé le document « {title} » ({ref}).</p>"

@@ -14,9 +14,11 @@ const push = vi.fn();
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push, refresh: vi.fn() }) }));
 
 const awa = { id: "s1", position: 1, full_name: "Awa Koné", email: "awa@x.ci", phone: null, role: "signer", status: "signed",
-  signed_at: "2026-12-08T10:15:00Z", refuse_reason: null, pages_viewed: [1, 2] };
+  signed_at: "2026-12-08T10:15:00Z", refuse_reason: null, pages_viewed: [1, 2], channel: "email" as const,
+  opened_at: "2026-12-08T10:00:00Z", sign_url: null };
 const base = (over: Partial<DocDetail> = {}): DocDetail => ({
   id: "d1", ref: "SS-2026-00001", title: "Contrat 2027", status: "completed", folder_id: null, signature_level: "advanced",
+  mode: "approval", watchers: [], can_edit: true,
   placement: "auto", sequential: true, initials_each_page: false, message: "", expires_at: null, created_by: "u1",
   created_at: "2026-12-08T09:00:00Z", sent_at: "2026-12-08T09:05:00Z", completed_at: "2026-12-08T10:15:00Z", deleted_at: null,
   retention_until: "2036-12-08",
@@ -125,5 +127,18 @@ describe("détail du document", () => {
     await userEvent.click(dlg.getByRole("button", { name: "Supprimer définitivement" }));
     expect(api).toHaveBeenCalledWith("/api/documents/d1?permanent=true", { method: "DELETE" });
     await waitFor(() => expect(push).toHaveBeenCalledWith("/coffre-fort?vue=corbeille"));
+  });
+
+  it("collègue en suivi : lecture seule ; lien WhatsApp du destinataire pour l'expéditeur", async () => {
+    const link = { ...awa, id: "s2", full_name: "Awa Traoré", email: null, phone: "0701020304", channel: "link" as const,
+      status: "opened", signed_at: null, sign_url: "https://x/s/tok" };
+    serve(base({ status: "sent", mode: "receipt", signers: [link], watchers: [{ id: "u2", full_name: "Marie Konan" }], can_edit: false }));
+    render(<Detail id="d1" isAdmin={false} />);
+    expect(await screen.findByText("Marie Konan")).toBeInTheDocument();
+    expect(screen.getByText(/Seul son expéditeur peut le relancer/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Relancer" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /Retirer Marie/ })).toBeNull();
+    expect(screen.getByText("Accusé de réception")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "WhatsApp" })).toHaveAttribute("href", expect.stringContaining(encodeURIComponent("https://x/s/tok")));
   });
 });

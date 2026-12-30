@@ -406,7 +406,6 @@ tr:hover .rowact,tr:focus-within .rowact{opacity:1}
 .site .nav-bar.scrolled{background:rgba(246,247,250,.82);backdrop-filter:saturate(1.6) blur(14px);-webkit-backdrop-filter:saturate(1.6) blur(14px);box-shadow:0 1px 0 var(--trait)}
 .site .nav-top{display:flex;align-items:center;justify-content:space-between;padding:20px 28px;transition:padding .3s}
 .site .nav-bar.scrolled .nav-top{padding-block:12px}
-.site .scroll-progress{position:absolute;left:0;right:0;bottom:-1px;height:2px;background:var(--brand);transform:scaleX(0);transform-origin:0 50%}
 .site .nav-top nav a:not(.btn){position:relative;transition:color .2s}
 .site .nav-top nav a:not(.btn)::after{content:"";position:absolute;left:0;right:0;bottom:-4px;height:2px;background:var(--brand);transform:scaleX(0);transform-origin:right;transition:transform .3s cubic-bezier(.2,.7,.2,1)}
 .site .nav-top nav a:not(.btn):hover{color:var(--graphite)}
@@ -470,7 +469,8 @@ tr:hover .rowact,tr:focus-within .rowact{opacity:1}
 .site .plan ul{list-style:none;display:grid;gap:8px;font-size:.92rem;padding:0}
 .site .plan li{display:grid;grid-template-columns:20px 1fr;gap:8px}
 .site .plan li svg{width:18px;height:18px;color:var(--brand);margin-top:2px}
-.site .faq{max-width:760px;margin-top:32px}
+.site .faq{max-width:760px;margin:32px auto 0}
+.site section.faq-block h2{max-width:760px;margin-inline:auto}
 .site .faq details{border-bottom:1px solid var(--trait);padding:18px 0}
 .site .faq summary{font-weight:600;cursor:pointer;font-size:1.05rem;list-style:none;display:flex;justify-content:space-between;gap:16px}
 .site .faq summary::-webkit-details-marker{display:none}

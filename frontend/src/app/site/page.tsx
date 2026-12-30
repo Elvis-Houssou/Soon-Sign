@@ -34,7 +34,6 @@ export default function Site() {
           <a className="brand" href="#"><SoonSymbol size={36} />soon sign</a>
           <nav aria-label="Sections"><a href="#comment">Comment ça marche</a><a href="#preuve">La preuve</a><a href="#tarifs">Tarifs</a><a className="btn" href="#demo">Demander une démo</a></nav>
         </header>
-        <div className="scroll-progress" aria-hidden="true" />
       </div>
       <div className="wrap">
         <section className="hero">
@@ -97,7 +96,7 @@ export default function Site() {
         </div>
       </div></section>
 
-      <section className="block"><div className="wrap">
+      <section className="block faq-block"><div className="wrap">
         <h2>Questions fréquentes</h2>
         <div className="faq">{FAQ.map(([q, a]) => <details key={q}><summary>{q}</summary><p>{a}</p></details>)}</div>
       </div></section>

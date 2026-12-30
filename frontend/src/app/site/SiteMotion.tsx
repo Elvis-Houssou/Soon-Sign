@@ -33,7 +33,6 @@ export function SiteMotion() {
         .from(q(".hero .cta > *"), { autoAlpha: 0, y: 14, duration: 0.5, stagger: 0.08 }, "-=0.45")
         .from(q(".demo"), { autoAlpha: 0, y: 40, scale: 0.96, duration: 1, ease: "expo.out" }, 0.35);
       gsap.to(q(".demo .page"), { y: -36, ease: "none", scrollTrigger: { trigger: q(".hero")[0], start: "top top", end: "bottom top", scrub: true } });
-      gsap.to(q(".scroll-progress"), { scaleX: 1, ease: "none", scrollTrigger: { start: 0, end: "max", scrub: 0.3 } });
 
       // section titles rise word by word, their subtitle follows
       for (const h of q("section.block h2, .end h2")) {

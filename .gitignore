@@ -11,3 +11,4 @@ node_modules/
 .superpowers/
 .claude/settings.local.json
 .impeccable/hook.cache.json
+docs/

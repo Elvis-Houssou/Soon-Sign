@@ -6,15 +6,24 @@ import { useEffect, useState } from "react";
 import { api, messageOf } from "@/lib/api";
 import { formatDateTime } from "@/lib/format";
 import { docStatus } from "@/lib/status";
-import type { DocItem, DocList } from "@/lib/types";
+import type { DocItem, DocList, SignerProgress } from "@/lib/types";
 import { Icon } from "./Icon";
 import { Badge, ErrorText, toast } from "./ui";
 
-export type DocQuery = { status?: string; q?: string; folder_id?: string };
+export type DocQuery = { status?: string; q?: string; folder_id?: string; filter?: "watching" | "opened_unsigned" };
+
+/** Where each signer is: shown as a dot, spelled out for the tooltip and screen readers. */
+export function progressOf(s: SignerProgress): { tone: string; text: string } {
+  if (s.status === "signed") return { tone: "signed", text: `${s.full_name} : signé le ${formatDateTime(s.signed_at!)}` };
+  if (s.status === "refused") return { tone: "refused", text: `${s.full_name} : a refusé` };
+  if (s.status === "opened") return { tone: "opened", text: `${s.full_name} : vu le ${formatDateTime(s.opened_at!)}, pas encore signé` };
+  if (s.status === "notified") return { tone: "waiting", text: `${s.full_name} : reçu, pas encore ouvert` };
+  return { tone: "waiting", text: `${s.full_name} : attend son tour` };
+}
 
 export function listUrl(query: DocQuery, page: number): string {
   const p = new URLSearchParams();
-  for (const k of ["status", "q", "folder_id"] as const) if (query[k]) p.set(k, query[k]!);
+  for (const k of ["status", "q", "folder_id", "filter"] as const) if (query[k]) p.set(k, query[k]!);
   p.set("page", String(page));
   return `/api/documents?${p}`;
 }
@@ -84,15 +93,22 @@ export function DocumentTable({ query, empty }: { query: DocQuery; empty?: React
                   <span className="doc-ico" />
                   <span>
                     <Link href={`/documents/${d.id}`} style={{ textDecoration: "none" }} onClick={(e) => e.stopPropagation()}>{d.title}</Link>
-                    <span className="muted small" style={{ display: "block", fontWeight: 400 }}>{d.ref}</span>
+                    <span className="muted small" style={{ display: "block", fontWeight: 400 }}>{d.ref}{d.watching && <span className="tag">En suivi</span>}</span>
                   </span>
                 </div>
               </td>
-              <td className="hide-sm small muted">{d.signers_total ? `${d.signers_done} sur ${d.signers_total} signés` : "—"}</td>
+              <td className="hide-sm small muted">
+                {d.signers.length ? (
+                  <span className="dots">
+                    {d.signers.map((s, i) => { const p = progressOf(s); return <span key={i} className={`dot ${p.tone}`} title={p.text}><span className="sr">{p.text}</span></span>; })}
+                    <span aria-hidden="true">{d.signers_done} sur {d.signers_total}</span>
+                  </span>
+                ) : "—"}
+              </td>
               <td><Badge {...docStatus(d.status, d.signers_done)} /></td>
               <td className="hide-sm muted small">{formatDateTime(d.updated_at)}</td>
               <td>
-                {d.status === "sent" && (
+                {d.status === "sent" && !d.watching && (
                   <button type="button" className="btn ghost rowact small" onClick={(e) => { e.stopPropagation(); remind(d.id); }}>Relancer</button>
                 )}
               </td>

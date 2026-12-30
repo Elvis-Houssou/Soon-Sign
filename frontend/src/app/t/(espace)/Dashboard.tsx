@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { DocumentTable } from "@/components/DocumentTable";
+import { DocumentTable, type DocQuery } from "@/components/DocumentTable";
 import { Icon } from "@/components/Icon";
 import { api } from "@/lib/api";
 import type { Stats } from "@/lib/types";
@@ -14,11 +14,13 @@ export function minutes(m: number | null): string {
   return r ? `${h} h ${String(r).padStart(2, "0")}` : `${h} h`;
 }
 
-const TABS = [
-  { label: "Tous", status: undefined },
+const TABS: ({ label: string } & DocQuery)[] = [
+  { label: "Tous" },
   { label: "En attente", status: "sent" },
+  { label: "Ouverts, non signés", filter: "opened_unsigned" },
   { label: "Terminés", status: "completed" },
   { label: "Brouillons", status: "draft" },
+  { label: "Je suis en suivi", filter: "watching" },
 ];
 
 export function Dashboard({ firstName }: { firstName: string }) {
@@ -58,7 +60,7 @@ export function Dashboard({ firstName }: { firstName: string }) {
             <input className="input" type="search" placeholder="Titre, référence, signataire" value={typed} onChange={(e) => setTyped(e.target.value)} />
           </label>
         </div>
-        <DocumentTable query={{ status: TABS[tab].status, q }} />
+        <DocumentTable query={{ status: TABS[tab].status, filter: TABS[tab].filter, q }} />
       </section>
     </>
   );

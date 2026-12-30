@@ -162,7 +162,7 @@ tr:hover .rowact,tr:focus-within .rowact{opacity:1}
 .pagegrid li{display:grid;gap:6px;justify-items:center}
 .pagegrid canvas{border-radius:3px;box-shadow:0 1px 2px rgba(23,26,38,.08),0 8px 20px -12px rgba(23,26,38,.3)}
 @media (max-width:900px){.choose{grid-template-columns:1fr}}
-.signer{display:grid;grid-template-columns:28px 1.1fr 1.3fr 1fr 150px auto;gap:10px;align-items:center;padding:12px 16px;border-bottom:1px solid var(--trait-2)}
+.signer{display:grid;grid-template-columns:28px 1.1fr 1.3fr 1fr 150px 150px auto;gap:10px;align-items:center;padding:12px 16px;border-bottom:1px solid var(--trait-2)}
 .signer .num{width:26px;height:26px;border-radius:50%;background:var(--brand-soft);color:var(--brand);display:grid;place-items:center;font-weight:700;font-size:.8rem}
 .seg{display:inline-flex;background:var(--papier);border-radius:8px;padding:4px;gap:2px}
 .seg button{border:0;background:none;padding:8px 14px;border-radius:6px;font-weight:600;color:var(--gris);cursor:pointer}
@@ -170,6 +170,14 @@ tr:hover .rowact,tr:focus-within .rowact{opacity:1}
 .opts{display:grid;grid-template-columns:1fr 1fr;gap:20px}
 .opt{padding:18px}
 .opt .seg{margin-top:12px}
+.modes{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-top:12px}
+.mode{display:grid;gap:4px;text-align:left;padding:14px;border:1.5px solid var(--trait);border-radius:var(--r);background:var(--blanc);cursor:pointer;font:inherit;color:var(--graphite)}
+.mode[aria-checked="true"]{border-color:var(--brand);background:var(--brand-soft)}
+.mode:focus-visible{outline:2px solid var(--brand);outline-offset:2px}
+.opt summary{cursor:pointer}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+.chip{display:inline-flex;align-items:center;gap:6px;padding:6px 12px;border:1px solid var(--trait);border-radius:999px;cursor:pointer}
+.chip:has(input:checked){border-color:var(--brand);background:var(--brand-soft);color:var(--brand)}
 .place{display:grid;grid-template-columns:320px 1fr;gap:24px;align-items:start}
 .radio{display:flex;gap:12px;align-items:flex-start;padding:16px;border:1.5px solid var(--trait);border-radius:10px;background:#fff;cursor:pointer;margin-bottom:10px}
 .radio:has(input:checked){border-color:var(--brand);background:var(--brand-soft)}
@@ -182,7 +190,7 @@ tr:hover .rowact,tr:focus-within .rowact{opacity:1}
 .recap .panel{padding:20px;display:grid;gap:14px;align-content:start}
 .linkbox{display:flex;gap:8px}
 .linkbox .input{font-size:.85rem;color:var(--gris)}
-@media (max-width:900px){.opts,.place,.recap{grid-template-columns:1fr}.signer{grid-template-columns:28px 1fr auto}.signer .wide{grid-column:2/3}}
+@media (max-width:900px){.opts,.place,.recap,.modes{grid-template-columns:1fr}.signer{grid-template-columns:28px 1fr auto}.signer .wide{grid-column:2/3}}
 /* Détail d'un document (panneau de maquettes/coffre-fort.html) */
 .btn.danger{background:var(--refus);border-color:var(--refus);color:#fff}
 .btn.ghost.danger{background:#fff;color:var(--refus)}
@@ -223,6 +231,15 @@ tr:hover .rowact,tr:focus-within .rowact{opacity:1}
 @media (max-width:760px){.vault{grid-template-columns:1fr}}
 /* Page du signataire (maquettes/signataire.html, mobile d'abord) */
 .signer-page{background:#E9EBF1;min-height:100dvh}
+.dots{display:inline-flex;align-items:center;gap:5px}
+.dot{width:10px;height:10px;border-radius:50%;background:var(--trait);flex:none}
+.dot.signed{background:var(--valide)}
+.dot.opened{background:var(--alerte)}
+.dot.refused{background:var(--refus)}
+.dots>span[aria-hidden]{margin-left:4px}
+.tag{display:inline-block;margin-left:8px;padding:1px 8px;border-radius:999px;background:var(--brand-soft);color:var(--brand);font-size:.75rem;font-weight:600}
+.received{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:0 0 16px;padding:12px 16px;border-radius:10px;background:var(--brand-soft);color:var(--brand);font-weight:600}
+.received .btn{margin-left:auto}
 .hdr{background:#fff;border-bottom:1px solid var(--trait);padding:12px 18px;display:flex;align-items:center;justify-content:space-between;gap:12px;position:sticky;top:0;z-index:5}
 .hdr .brandname{display:flex;align-items:center;gap:10px;font-weight:800;letter-spacing:-.03em}
 .secure{display:flex;align-items:center;gap:6px;color:var(--valide);font-size:.82rem;font-weight:600}

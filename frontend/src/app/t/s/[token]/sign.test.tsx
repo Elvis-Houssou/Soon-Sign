@@ -25,18 +25,20 @@ const show = (page: number) => {
   o.cb([{ isIntersecting: true, intersectionRatio: 0.8, target: o.el } as unknown as IntersectionObserverEntry], {} as IntersectionObserver);
 };
 
-const details = (level = "advanced") => ({
-  document: { title: "Contrat 2027", ref: "SS-1", page_count: 3, expires_at: null, signature_level: level },
-  signer: { full_name: "Koffi Yao", email_masked: "k••••@gmail.com" },
+const details = (level = "advanced", over: { mode?: string; status?: string; locked?: string } = {}) => ({
+  document: { title: "Contrat 2027", ref: "SS-1", page_count: over.locked ? null : 3, expires_at: null, signature_level: level,
+    mode: over.mode ?? "approval", status: "sent" },
+  signer: { full_name: "Koffi Yao", email_masked: "k••••@gmail.com", status: over.status ?? "opened", channel: "email" },
+  verification: { required: !!over.locked, method: over.locked ?? "email_code", target: over.locked === "phone_match" ? "•• •• •• 04" : "k***@gmail.com" },
   sender: { full_name: "Aïcha Kouassi" },
   tenant: { app_name: "Les Métis", color: "#0F5C4A", mono: "LM", logo_url: null },
 });
 
-function serve(level = "advanced", over: Record<string, (body?: unknown) => unknown> = {}) {
+function serve(level = "advanced", over: Record<string, (body?: unknown) => unknown> = {}, opts: Parameters<typeof details>[1] = {}) {
   api.mockImplementation(async (path: string, init?: { method?: string; json?: unknown }) => {
     const route = path.replace("/api/sign/tok", "") || "/";
     if (over[route]) return over[route](init?.json);
-    if (route === "/") return details(level);
+    if (route === "/") return details(level, opts);
     if (route === "/sign") return { status: "signed", document_status: "completed" };
     if (route === "/refuse") return { status: "refused", document_status: "refused" };
     return null;
@@ -108,54 +110,106 @@ describe("page du signataire", () => {
     expect(Element.prototype.scrollIntoView).toHaveBeenCalled();
   });
 
-  it("signature avancée : code, une seule requête, écran final", async () => {
+  it("signature : une seule requête, écran final avec téléchargement", async () => {
     let done!: (v: unknown) => void;
     serve("advanced", { "/sign": () => new Promise((r) => (done = r)) });
     render(<SignFlow token="tok" />);
     await userEvent.click(await screen.findByRole("button", { name: "Passer et signer" }));
     const sheet = within(screen.getByRole("dialog"));
     expect(sheet.getByLabelText("Nom complet")).toHaveValue("Koffi Yao");
-    await userEvent.click(sheet.getByRole("button", { name: "Continuer" }));
+    await userEvent.click(sheet.getByRole("button", { name: "Signer le document" }));
     expect(sheet.getByRole("alert")).toHaveTextContent("Cochez « Lu et approuvé »");
     await userEvent.click(sheet.getByLabelText(/Lu et approuvé/));
     await userEvent.click(sheet.getByRole("tab", { name: "Écrire" }));
     expect(sheet.getByTestId("typed")).toHaveTextContent("Koffi Yao");
     await userEvent.click(sheet.getByRole("tab", { name: "Dessiner" }));
     await userEvent.click(sheet.getByRole("button", { name: "Tracer" }));
-    await userEvent.click(sheet.getByRole("button", { name: "Continuer" }));
+    await userEvent.click(sheet.getByRole("button", { name: "Signer le document" }));
     expect(sheet.getByRole("alert")).toHaveTextContent("Indiquez où vous signez");
     await userEvent.type(sheet.getByLabelText("Fait à"), "Abidjan");
-    await userEvent.click(sheet.getByRole("button", { name: "Continuer" }));
-    expect(api).toHaveBeenCalledWith("/api/sign/tok/otp", { method: "POST" });
-    expect(await sheet.findByText("Confirmez avec le code reçu")).toBeInTheDocument();
-    const code = sheet.getByLabelText("Code à 6 chiffres");
-    expect(code).toHaveAttribute("inputmode", "numeric");
-    expect(code).toHaveAttribute("autocomplete", "one-time-code");
-    expect(sheet.getByRole("button", { name: /Renvoyer le code/ })).toBeDisabled();
-    await userEvent.type(code, "123456");
     await userEvent.dblClick(sheet.getByRole("button", { name: "Signer le document" }));
     expect(signCalls()).toHaveLength(1);
     expect(signCalls()[0][1]).toEqual({ method: "POST", json: {
-      approved: true, full_name: "Koffi Yao", place: "Abidjan", signature_png_b64: "UE5H", otp: "123456" } });
+      approved: true, full_name: "Koffi Yao", place: "Abidjan", signature_png_b64: "UE5H" } });
     done({ status: "signed", document_status: "sent" });
     expect(await screen.findByRole("heading", { name: "Document signé" })).toBeInTheDocument();
-    expect(screen.getByText("Vous recevrez votre copie signée par email.")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Télécharger mon exemplaire" })).toHaveAttribute("href", "/api/sign/tok/pdf");
   });
 
-  it("code refusé : message sous le champ", async () => {
-    serve("advanced", { "/sign": () => { throw new ApiError(400, "Code incorrect"); } });
+  it("vérification par code avant d'ouvrir : rien du document avant", async () => {
+    let verified = false;
+    serve("advanced", { "/": () => details("advanced", verified ? {} : { locked: "email_code" }),
+      "/verify": (b) => { if ((b as { code: string }).code !== "123456") throw new ApiError(400, "Code incorrect"); verified = true; return null; } });
     render(<SignFlow token="tok" />);
-    await userEvent.click(await screen.findByRole("button", { name: "Passer et signer" }));
+    expect(await screen.findByRole("heading", { name: "Confirmez que vous êtes Koffi Yao" })).toBeInTheDocument();
+    expect(screen.queryByTestId("pdfpage")).toBeNull();
+    expect(loadPdf).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole("button", { name: "Recevoir le code" }));
+    expect(api).toHaveBeenCalledWith("/api/sign/tok/otp", { method: "POST" });
+    const code = await screen.findByLabelText("Code à 6 chiffres");
+    expect(code).toHaveAttribute("autocomplete", "one-time-code");
+    expect(screen.getByRole("button", { name: /Renvoyer le code/ })).toBeDisabled();
+    await userEvent.type(code, "000000");
+    await userEvent.click(screen.getByRole("button", { name: "Ouvrir le document" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Code incorrect");
+    await userEvent.clear(code);
+    await userEvent.type(code, "123456");
+    await userEvent.click(screen.getByRole("button", { name: "Ouvrir le document" }));
+    expect(await screen.findAllByTestId("pdfpage")).toHaveLength(3);
+  });
+
+  it("lien WhatsApp : le destinataire retape son numéro", async () => {
+    let verified = false;
+    serve("advanced", { "/": () => details("advanced", verified ? {} : { locked: "phone_match" }),
+      "/verify": () => { verified = true; return null; } });
+    render(<SignFlow token="tok" />);
+    await userEvent.type(await screen.findByLabelText("Votre numéro de téléphone"), "07 01 02 03 04");
+    expect(screen.getByText(/il se termine par 04/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Ouvrir le document" }));
+    expect(api).toHaveBeenCalledWith("/api/sign/tok/verify", { method: "POST", json: { phone: "07 01 02 03 04" } });
+    expect(api).not.toHaveBeenCalledWith("/api/sign/tok/otp", expect.anything());
+    expect(await screen.findAllByTestId("pdfpage")).toHaveLength(3);
+  });
+
+  it("accusé de réception : pas de refus, signer puis lire et télécharger", async () => {
+    serve("simple", {}, { mode: "receipt" });
+    render(<SignFlow token="tok" />);
+    expect(await screen.findByText("Aïcha Kouassi vous a envoyé « Contrat 2027 »")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Refuser" })).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Accuser réception" }));
     const sheet = within(screen.getByRole("dialog"));
-    await userEvent.click(sheet.getByLabelText(/Lu et approuvé/));
+    await userEvent.click(sheet.getByRole("button", { name: "Accuser réception" }));
+    expect(sheet.getByRole("alert")).toHaveTextContent("Cochez « J'ai bien reçu ce document »");
+    await userEvent.click(sheet.getByLabelText(/J'ai bien reçu ce document/));
     await userEvent.click(sheet.getByRole("tab", { name: "Écrire" }));
-    await userEvent.type(sheet.getByLabelText("Fait à"), "Bouaké");
-    await userEvent.click(sheet.getByRole("button", { name: "Continuer" }));
-    await userEvent.type(await sheet.findByLabelText("Code à 6 chiffres"), "000000");
-    await userEvent.click(sheet.getByRole("button", { name: "Signer le document" }));
-    expect(await sheet.findByRole("alert")).toHaveTextContent("Code incorrect");
-    expect(signCalls()[0][1].json).toMatchObject({ typed_name: "Koffi Yao" });
-    expect(signCalls()[0][1].json).not.toHaveProperty("signature_png_b64");
+    await userEvent.type(sheet.getByLabelText("Fait à"), "Abidjan");
+    await userEvent.click(sheet.getByRole("button", { name: "Accuser réception" }));
+    expect(await screen.findByText(/Réception confirmée/)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Télécharger mon exemplaire" })).toBeInTheDocument();
+    expect(screen.getAllByTestId("pdfpage")).toHaveLength(3);
+    expect(screen.queryByRole("button", { name: "Accuser réception" })).toBeNull();
+  });
+
+  it("lecture obligatoire : pas de raccourci, Signer bloqué tant que tout n'est pas lu", async () => {
+    serve("simple", {}, { mode: "read_required" });
+    render(<SignFlow token="tok" />);
+    await screen.findAllByTestId("pdfpage");
+    expect(screen.queryByRole("button", { name: "Passer et signer" })).toBeNull();
+    act(() => show(3));
+    expect(screen.getByRole("button", { name: "Signer" })).toBeDisabled();
+    expect(screen.getByText("Lisez toutes les pages pour pouvoir signer (0 sur 3).")).toBeInTheDocument();
+    for (const p of [1, 2, 3]) act(() => show(p));
+    await new Promise((r) => setTimeout(r, 1100));
+    act(() => show(3));
+    expect(screen.getByRole("button", { name: "Signer" })).toBeEnabled();
+  });
+
+  it("déjà signé, revenu sur le lien : lecture et téléchargement seulement", async () => {
+    serve("simple", {}, { status: "signed" });
+    render(<SignFlow token="tok" />);
+    expect(await screen.findByText("Vous avez signé ce document.")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Refuser" })).toBeNull();
+    expect(screen.getByRole("link", { name: "Télécharger mon exemplaire" })).toBeInTheDocument();
   });
 
   it("signature simple : pas de code", async () => {
@@ -169,6 +223,7 @@ describe("page du signataire", () => {
     await userEvent.click(sheet.getByRole("button", { name: "Signer le document" }));
     await waitFor(() => expect(signCalls()).toHaveLength(1));
     expect(api).not.toHaveBeenCalledWith("/api/sign/tok/otp", expect.anything());
+    expect(screen.queryByText(/Confirmez que vous êtes/)).toBeNull();
     expect(signCalls()[0][1].json).not.toHaveProperty("otp");
   });
 

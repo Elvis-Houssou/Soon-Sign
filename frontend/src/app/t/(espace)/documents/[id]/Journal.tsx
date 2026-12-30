@@ -10,6 +10,7 @@ const PHRASES: Record<string, Phrase> = {
   page_viewed: (w, d) => `${w} a lu la page ${d.page}`,
   otp_sent: (w, d) => `Code envoyé à ${w}${d.email ? ` (${d.email})` : ""}`,
   otp_verified: (w) => `${w} a confirmé son code`,
+  identity_verified: (w, d) => `${w} a prouvé son identité ${d.method === "phone_match" ? "avec son numéro de téléphone" : "avec le code reçu par email"}`,
   signed: (w) => `${w} a signé`,
   refused: (w, d) => `${w} a refusé de signer${d.reason ? ` : « ${d.reason} »` : ""}`,
   completed: () => "Toutes les signatures sont faites, document scellé",

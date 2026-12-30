@@ -77,7 +77,7 @@ async def test_full_advanced_signature(sent_doc, public_client, outbox):
     assert r.status_code == 200
     ev = await last_event(doc, "signed")
     assert ev.data["skipped_reading"] is True and ev.data["pages_viewed"] == [1]
-    assert ev.data == {"pages_viewed": [1], "page_count": 4, "skipped_reading": True, "method": "type",
+    assert ev.data == {"pages_viewed": [1], "page_count": 4, "skipped_reading": True, "method": "type", "mode": "approval",
                        "level": "advanced", "full_name": "Koffi Yao", "place": "Abidjan"}
     assert await doc_status(doc) == "completed"
 

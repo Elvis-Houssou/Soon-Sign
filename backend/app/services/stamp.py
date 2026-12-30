@@ -82,7 +82,8 @@ def _write(writer: PdfWriter) -> bytes:
 
 
 def stamp(pdf: bytes, zone: Zone, *, signature_png: bytes | None, typed_name: str | None, full_name: str,
-          place: str, signed_at: datetime, ref: str) -> bytes:
+          place: str, signed_at: datetime, ref: str, receipt: bool = False) -> bytes:
+    """receipt: acknowledgement of receipt, the stamp reads « Reçu le … » instead of « Lu et approuvé »."""
     if (signature_png is None) == (typed_name is None):
         raise ValueError("signature_png ou typed_name, exactement l'un des deux")
     if signature_png is not None and not signature_png.startswith(b"\x89PNG\r\n\x1a\n"):
@@ -125,7 +126,9 @@ def stamp(pdf: bytes, zone: Zone, *, signature_png: bytes | None, typed_name: st
             sig = (zx, top_b, zw, top_h * 0.55)
         fx, fy, fw, fh = frame
         sw, sh = fw * 0.92, fh * 0.85
-        f1 = _size("Lu et approuvé", "Helvetica-Bold", sh * 0.3, sw * 0.9)
+        mention = f"Reçu le {local:%d/%m/%Y}" if receipt else "Lu et approuvé"
+        detail = f"{place}, à {local:%H} h {local:%M}" if receipt else f"{place}, le {fr_date(signed_at)}"
+        f1 = _size(mention, "Helvetica-Bold", sh * 0.3, sw * 0.9)
         f2 = _size("Abidjan, le 30 septembre 2026", "Helvetica", sh * 0.2, sw * 0.9)
         c.saveState()
         c.translate(fx + fw / 2, fy + fh / 2)
@@ -135,9 +138,9 @@ def stamp(pdf: bytes, zone: Zone, *, signature_png: bytes | None, typed_name: st
         c.setLineWidth(max(0.6, sh * 0.03))
         c.roundRect(-sw / 2, -sh / 2, sw, sh, sh * 0.12)
         c.setFont("Helvetica-Bold", f1)
-        c.drawCentredString(0, sh * 0.05, "Lu et approuvé")
+        c.drawCentredString(0, sh * 0.05, mention)
         c.setFont("Helvetica", f2)
-        c.drawCentredString(0, -sh * 0.05 - f2, _clip(f"{place}, le {fr_date(signed_at)}", "Helvetica", f2, sw * 0.9))
+        c.drawCentredString(0, -sh * 0.05 - f2, _clip(detail, "Helvetica", f2, sw * 0.9))
         c.restoreState()
         sx, sy, sw2, sh2 = sig
         if sig_img is not None:

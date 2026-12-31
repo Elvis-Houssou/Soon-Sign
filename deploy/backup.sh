@@ -15,7 +15,7 @@ alert() { # a backup that stops silently is worse than none
 trap alert ERR
 
 mkdir -p "$DIR/database" "$DIR/documents" "$DIR/removed"
-docker run --rm ${DOCKER_ARGS:-} --env-file secrets/owner.env postgres:16-alpine sh -c 'pg_dump -Fc "$PGURL"' > "$DIR/database/$DAY.tmp"
+docker run --rm ${DOCKER_ARGS:-} --env-file secrets/owner.env postgres:18-alpine sh -c 'pg_dump -Fc "$PGURL"' > "$DIR/database/$DAY.tmp"
 mv "$DIR/database/$DAY.tmp" "$DIR/database/$DAY.dump"
 # A document deleted from Cloudflare moves to removed/, kept 35 days
 docker run --rm ${DOCKER_ARGS:-} --env-file secrets/r2.env -v "$DIR:/backup" --entrypoint sh rclone/rclone:1 -c \

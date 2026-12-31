@@ -8,15 +8,21 @@
 		max_size 100MB
 	}
 	route {
-		# During the pilot the public site and its free trial stay closed. SITE_OPEN=yes in .env opens them.
-		@closed {
-			host {$DOMAIN} www.{$DOMAIN}
-			expression `"{$SITE_OPEN}" != "yes"`
-		}
-		respond @closed "Soon Sign ouvre bientôt." 503
-
 		@www host www.{$DOMAIN}
 		redir @www https://{$DOMAIN}{uri} permanent
+
+		# During the pilot the free trial stays closed: its buttons lead back to the home page. TRIAL_OPEN=yes in .env opens it.
+		@trial {
+			host {$DOMAIN}
+			path /essai /essai/*
+			expression `"{$TRIAL_OPEN}" != "yes"`
+		}
+		redir @trial / 302
+		@signup {
+			path /api/trial /api/trial/*
+			expression `"{$TRIAL_OPEN}" != "yes"`
+		}
+		respond @signup 403
 
 		handle /api/* {
 			reverse_proxy api:8000 {

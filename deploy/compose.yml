@@ -18,7 +18,7 @@ services:
     image: caddy:2-alpine
     environment:
       DOMAIN: ${DOMAIN}
-      SITE_OPEN: ${SITE_OPEN:-no}
+      TRIAL_OPEN: ${TRIAL_OPEN:-no}
     volumes: ["./Caddyfile:/etc/caddy/Caddyfile:ro"]
     depends_on: [api, web]
 

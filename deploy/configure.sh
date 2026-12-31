@@ -5,7 +5,8 @@ cd "$(dirname "$0")"
 umask 077
 [ ! -e secrets/api.env ] || { echo "Déjà configuré : modifiez deploy/secrets/*.env, puis relancez deploy.sh"; exit 1; }
 
-ask() { local v; read -rp "$2 : " v; [ -n "$v" ] || { echo "Réponse vide"; exit 1; }; printf -v "$1" %s "$v"; }
+# Already given on the command line (DOMAIN=... bash configure.sh): not asked again
+ask() { local v; [ -z "${!1:-}" ] || return 0; read -rp "$2 : " v; [ -n "$v" ] || { echo "Réponse vide"; exit 1; }; printf -v "$1" %s "$v"; }
 hidden() { local v; read -rsp "$2 (rien ne s'affiche) : " v; echo; [ -n "$v" ] || { echo "Réponse vide"; exit 1; }; printf -v "$1" %s "$v"; }
 
 ask DOMAIN "Domaine (soonsign.com)"
@@ -16,7 +17,15 @@ ask R2_BUCKET "Cloudflare R2 : nom de l'espace (bucket)"
 hidden R2_KEY "Cloudflare R2 : Access Key ID"
 hidden R2_SECRET "Cloudflare R2 : Secret Access Key"
 hidden RESEND "Resend : clé API"
-hidden TUNNEL "Cloudflare : jeton du tunnel"
+hidden TUNNEL "Cloudflare : jeton du tunnel, ou la commande d'installation entière"
+
+# Accept what the sites offer to copy: a whole command, quotes, the bucket at the end of the address
+TUNNEL=${TUNNEL##* }
+NEON=${NEON#psql } NEON=${NEON//[\'\"]/}
+[[ $R2_ENDPOINT =~ ^https://[^/]+ ]] || { echo "Adresse R2 non reconnue"; exit 1; }
+R2_ENDPOINT=${BASH_REMATCH[0]}
+[[ $TUNNEL == eyJ* ]] || { echo "Jeton du tunnel non reconnu"; exit 1; }
+[[ $RESEND == re_* ]] || { echo "Clé Resend non reconnue"; exit 1; }
 
 # postgresql://user:password@host/db?options ; migrations and backups need the direct address, not the pooler
 re='^postgres(ql)?://([^@/]+)@([^/?]+)/([^?]+)'
@@ -29,7 +38,7 @@ mkdir -p secrets
 cat > .env <<EOF
 DOMAIN=$DOMAIN
 CONTACT_EMAIL=contact@$DOMAIN
-SITE_OPEN=no
+TRIAL_OPEN=no
 EOF
 cat > secrets/owner.env <<EOF
 SS_MIGRATIONS_DATABASE_URL=postgresql+asyncpg://$OWNER@$HOST/$DB?ssl=$SSL

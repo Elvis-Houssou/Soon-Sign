@@ -26,7 +26,9 @@ export async function renderPage(pdf: PDFDocumentProxy, n: number, canvas: HTMLC
   canvas.width = Math.floor(viewport.width);
   canvas.height = Math.floor(viewport.height);
   canvas.style.width = `${width}px`;
-  canvas.style.height = `${Math.floor(viewport.height / ratio)}px`;
+  // the height follows the real width, even when CSS makes the canvas narrower: the page is never stretched
+  canvas.style.height = "auto";
+  canvas.style.aspectRatio = `${canvas.width} / ${canvas.height}`;
   const task = page.render({ canvas, viewport });
   // A canvas takes one render at a time: a newer render (page or rotation change) cancels this one.
   signal?.addEventListener("abort", () => task.cancel());

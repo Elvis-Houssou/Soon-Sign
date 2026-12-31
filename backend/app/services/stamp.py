@@ -13,7 +13,7 @@ from reportlab.pdfgen import canvas
 
 from app.frdates import abidjan, fr_date
 
-STAMP_COLOR, INK_COLOR = HexColor("#6E3FA3"), HexColor("#1B2FB3")
+TEXT_COLOR, INK_COLOR = HexColor("#0B1440"), HexColor("#1B2FB3")
 _FONT_FILE = Path(__file__).parents[1] / "assets" / "MrsSaintDelafield-Regular.ttf"
 if _FONT_FILE.is_file():
     pdfmetrics.registerFont(TTFont("MrsSaintDelafield", str(_FONT_FILE)))
@@ -32,10 +32,35 @@ class Zone:
     h: float
 
 
-def auto_zone(index: int, count: int) -> Zone:
-    margin, gap, h = 0.08, 0.04, 0.13
-    w = (1 - 2 * margin - gap * (count - 1)) / count
-    return Zone(page=-1, x=margin + index * (w + gap), y=1 - 0.08 - h, w=w, h=h)
+# The stamp is one block drawn at a fixed size, in points, then scaled as a whole to fill its zone: (width, height).
+# frontend/src/app/t/(espace)/documents/nouveau/zone.ts holds the same numbers for the preview.
+STAMP = (180, 120)
+MIN_W, AUTO_W, AUTO_GAP = 135, 165, 10  # under 135 pt wide the small lines are hard to read on paper
+
+
+def fit_zone(zone: Zone, pw: float, ph: float) -> Zone:
+    """Enlarges a zone too small to be read, kept inside the page."""
+    w = min(1, max(zone.w, MIN_W / pw))
+    h = min(1, max(zone.h, MIN_W * STAMP[1] / STAMP[0] / ph))
+    return Zone(zone.page, min(zone.x, 1 - w), min(zone.y, 1 - h), w, h)
+
+
+def auto_zone(index: int, count: int, pw: float = 595, ph: float = 842) -> Zone:
+    """Bottom of the last page: one signature on the right, several spread over the width, in as many rows as needed."""
+    room = 0.84 * pw
+    cols = max(1, min(count, int((room + AUTO_GAP) / (MIN_W + AUTO_GAP))))
+    wpt = min(AUTO_W, (room - AUTO_GAP * (cols - 1)) / cols)
+    w, h = wpt / pw, wpt * STAMP[1] / STAMP[0] / ph
+    x = 0.92 - w if cols == 1 else 0.08 + index % cols * (0.84 - w) / (cols - 1)
+    below = (count - 1) // cols - index // cols  # rows under this one
+    return Zone(page=-1, x=x, y=max(0, 0.95 - h - below * (h + 0.01)), w=w, h=h)
+
+
+def last_page_size(pdf: bytes) -> tuple[float, float]:
+    """Displayed width and height of the last page, in points."""
+    page = PdfReader(io.BytesIO(pdf)).pages[-1]
+    w, h = float(page.cropbox.width), float(page.cropbox.height)
+    return (h, w) if page.rotation % 180 else (w, h)
 
 
 MIN_PT = 6  # smallest readable size on paper
@@ -82,8 +107,8 @@ def _write(writer: PdfWriter) -> bytes:
 
 
 def stamp(pdf: bytes, zone: Zone, *, signature_png: bytes | None, typed_name: str | None, full_name: str,
-          place: str, signed_at: datetime, ref: str, receipt: bool = False) -> bytes:
-    """receipt: acknowledgement of receipt, the stamp reads « Reçu le … » instead of « Lu et approuvé »."""
+          place: str, signed_at: datetime, receipt: bool = False) -> bytes:
+    """receipt: acknowledgement of receipt, the block reads « Reçu le … » instead of « Lu et approuvé »."""
     if (signature_png is None) == (typed_name is None):
         raise ValueError("signature_png ou typed_name, exactement l'un des deux")
     if signature_png is not None and not signature_png.startswith(b"\x89PNG\r\n\x1a\n"):
@@ -100,58 +125,53 @@ def stamp(pdf: bytes, zone: Zone, *, signature_png: bytes | None, typed_name: st
         raise ValueError(f"page {zone.page} hors du document ({n} pages)")
 
     def draw(c: canvas.Canvas, pw: float, ph: float) -> None:
-        zx, zw, zh = zone.x * pw, zone.w * pw, zone.h * ph
-        zb = ph - (zone.y + zone.h) * ph
-        # proof block at the bottom: sizes depend only on the zone, long names are truncated
-        fs = 7 if zw >= 300 else MIN_PT
-        # name on its own line so the line count (hence every size above) never depends on the name
-        at = f"le {local:%d/%m/%Y} à {local:%H:%M}"
-        when = f"signé électroniquement {at}"
-        proof = [_clip(full_name, "Helvetica", fs, zw - _width(",", "Helvetica", fs)) + ","]
-        proof += [when] if _width(when, "Helvetica", fs) <= zw else ["signé électroniquement", at]
-        proof.append(_clip(f"Réf. {ref}", "Helvetica", fs, zw))
+        z = fit_zone(zone, pw, ph)
+        zw, zh = z.w * pw, z.h * ph
+        W, H = STAMP
+        k = min(zw / W, zh / H)
+        c.translate(z.x * pw + (zw - W * k) / 2, ph - (z.y + z.h) * ph + (zh - H * k) / 2)
+        c.scale(k, k)
+        mid, inner = W / 2, W - 16
+        c.setStrokeColor(INK_COLOR)
+        c.setLineWidth(1)
+        c.roundRect(1, 1, W - 2, H - 2, 6)
+        mention = f"« Reçu le {local:%d/%m/%Y} »" if receipt else "« Lu et approuvé »"
+        c.setFillColor(TEXT_COLOR)
+        c.setFont("Times-BoldItalic", 17)
+        c.drawCentredString(mid, 94, mention)
         c.setFillColor(INK_COLOR)
-        c.setFont("Helvetica", fs)
-        lead = fs * 1.2
-        for i, line in enumerate(reversed(proof)):
-            c.drawString(zx, zb + fs * 0.3 + i * lead, line)
-        top_b = zb + len(proof) * lead + fs * 0.3
-        top_h = zb + zh - top_b
-        # wide zone: frame left, signature right; narrow zone: frame stacked above the signature
-        if zw >= 200:
-            frame = (zx, top_b, zw / 2, top_h)
-            sig = (zx + zw / 2, top_b, zw / 2, top_h)
-        else:
-            frame = (zx, top_b + top_h * 0.55, zw, top_h * 0.45)
-            sig = (zx, top_b, zw, top_h * 0.55)
-        fx, fy, fw, fh = frame
-        sw, sh = fw * 0.92, fh * 0.85
-        mention = f"Reçu le {local:%d/%m/%Y}" if receipt else "Lu et approuvé"
-        detail = f"{place}, à {local:%H} h {local:%M}" if receipt else f"{place}, le {fr_date(signed_at)}"
-        f1 = _size(mention, "Helvetica-Bold", sh * 0.3, sw * 0.9)
-        f2 = _size("Abidjan, le 30 septembre 2026", "Helvetica", sh * 0.2, sw * 0.9)
-        c.saveState()
-        c.translate(fx + fw / 2, fy + fh / 2)
-        c.rotate(-4)
-        c.setStrokeColor(STAMP_COLOR)
-        c.setFillColor(STAMP_COLOR)
-        c.setLineWidth(max(0.6, sh * 0.03))
-        c.roundRect(-sw / 2, -sh / 2, sw, sh, sh * 0.12)
-        c.setFont("Helvetica-Bold", f1)
-        c.drawCentredString(0, sh * 0.05, mention)
-        c.setFont("Helvetica", f2)
-        c.drawCentredString(0, -sh * 0.05 - f2, _clip(detail, "Helvetica", f2, sw * 0.9))
-        c.restoreState()
-        sx, sy, sw2, sh2 = sig
+        line = c.beginPath()  # the pen stroke under the words, thin at both ends
+        line.moveTo(mid - 40, 85)
+        line.curveTo(mid - 15, 87.6, mid + 12, 85.4, mid + 42, 86)
+        line.curveTo(mid + 12, 84.2, mid - 15, 86.4, mid - 40, 85)
+        c.drawPath(line, stroke=0, fill=1)
+        # « Fait à Abidjan, le … »: a long place shrinks then is cut, the date always stays whole
+        date = f", à {local:%H} h {local:%M}" if receipt else f", le {fr_date(signed_at)}"
+        rest = _width("Fait à " + date, "Times-Roman", 1)
+        size = max(8, min(10, inner / (rest + _width(place, "Times-Bold", 1))))
+        parts = [("Fait à ", "Times-Roman"), (_clip(place, "Times-Bold", size, inner - rest * size), "Times-Bold"), (date, "Times-Roman")]
+        x = mid - sum(_width(s, font, size) for s, font in parts) / 2
+        c.setFillColor(TEXT_COLOR)
+        for s, font in parts:
+            c.setFont(font, size)
+            c.drawString(x, 69, s)
+            x += _width(s, font, size)
+        # signature standing on its line, name below
+        c.setStrokeColor(TEXT_COLOR)
+        c.setLineWidth(0.6)
+        c.line(mid - 48, 24, mid + 48, 24)
+        c.setFont("Times-Bold", 10.5)
+        c.drawCentredString(mid, 11, _clip(full_name, "Times-Bold", 10.5, inner))
+        sw, sh, sy = 130, 40, 22
         if sig_img is not None:
             iw, ih = sig_img.getSize()
-            k = min(sw2 / iw, sh2 / ih)
-            c.drawImage(sig_img, sx + (sw2 - iw * k) / 2, sy + (sh2 - ih * k) / 2, iw * k, ih * k, mask="auto")
+            r = min(sw / iw, sh / ih)
+            c.drawImage(sig_img, mid - iw * r / 2, sy, iw * r, ih * r, mask="auto")
         else:
             c.setFillColor(INK_COLOR)
-            f = _size(typed_name, HAND_FONT, sh2 * 0.6, sw2 * 0.95)
+            f = _size(typed_name, HAND_FONT, 34, sw)
             c.setFont(HAND_FONT, f)
-            c.drawCentredString(sx + sw2 / 2, sy + (sh2 - f) / 2 + f * 0.25, _clip(typed_name, HAND_FONT, f, sw2 * 0.95))
+            c.drawCentredString(mid, sy + 6, _clip(typed_name, HAND_FONT, f, sw))
 
     _draw_on(writer.pages[zone.page - 1 if zone.page != -1 else n - 1], draw)
     return _write(writer)

@@ -2,6 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useState } from "react";
+import { PasswordInput } from "@/components/PasswordInput";
 import { ErrorText, SubmitButton, toast } from "@/components/ui";
 import { api, messageOf } from "@/lib/api";
 
@@ -37,12 +38,12 @@ export function PasswordForm({ token, title }: { token: string; title: string })
       <h1>{title}</h1>
       <div className="field">
         <label htmlFor="pw">Nouveau mot de passe</label>
-        <input className="input" id="pw" name="password" type="password" autoComplete="new-password" minLength={10} required />
+        <PasswordInput id="pw" name="password" autoComplete="new-password" minLength={10} required />
         <span className="hint">Au moins 10 caractères.</span>
       </div>
       <div className="field">
         <label htmlFor="pw2">Confirmez le mot de passe</label>
-        <input className="input" id="pw2" name="confirm" type="password" autoComplete="new-password" required />
+        <PasswordInput id="pw2" name="confirm" autoComplete="new-password" required />
       </div>
       <ErrorText>{error}</ErrorText>
       {expired && <a href="/connexion">Demander un nouveau lien</a>}

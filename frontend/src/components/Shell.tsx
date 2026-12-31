@@ -6,6 +6,7 @@ import { api } from "@/lib/api";
 import type { Brand, Me } from "@/lib/types";
 import { Icon, type IconName } from "./Icon";
 import { Logo } from "./Logo";
+import { useSlider } from "./useSlider";
 
 const ITEMS: { href: string; icon: IconName; label: string; short?: string; admin?: boolean }[] = [
   { href: "/", icon: "home", label: "Tableau de bord", short: "Accueil" },
@@ -20,6 +21,7 @@ export const initials = (name: string) =>
 /** Sidebar of maquettes/app.js renderSide. */
 export function Shell({ me, tenant, children }: { me: Me; tenant: Brand; children: React.ReactNode }) {
   const path = usePathname();
+  const nav = useSlider<HTMLElement>('[aria-current="page"]');
   const active = (href: string) => (href === "/" ? path === "/" || path.startsWith("/documents/") && !path.startsWith("/documents/nouveau") : path.startsWith(href));
   async function logout() {
     await api("/api/auth/logout", { method: "POST" }).catch(() => undefined);
@@ -30,7 +32,7 @@ export function Shell({ me, tenant, children }: { me: Me; tenant: Brand; childre
       <aside className="side">
         <div className="tenant"><span className="logo"><Logo tenant={tenant} /></span><span>{tenant.app_name}</span></div>
         <Link className="btn" href="/documents/nouveau"><Icon name="plus" /><span>Nouveau document</span></Link>
-        <nav className="nav" aria-label="Menu principal">
+        <nav className="nav" aria-label="Menu principal" ref={nav}>
           {ITEMS.filter((i) => !i.admin || me.role === "admin").map((i) => (
             <Link key={i.href} href={i.href} aria-current={active(i.href) ? "page" : undefined}>
               <Icon name={i.icon} /><span className={i.short && "long"}>{i.label}</span>{i.short && <span className="short" aria-hidden="true">{i.short}</span>}

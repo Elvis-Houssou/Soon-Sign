@@ -1,17 +1,9 @@
 import { Icon } from "@/components/Icon";
 import { SoonSymbol } from "@/components/Logo";
 import { HeroDemo } from "./HeroDemo";
+import { PLANS } from "./plans";
 import { SiteMotion } from "./SiteMotion";
 import { WhiteLabel } from "./WhiteLabel";
-
-const PLANS = [
-  { name: "Starter", price: "25 000", per: true, who: "Pour les petites équipes.", cta: "Commencer l'essai",
-    items: ["3 utilisateurs", "50 documents par mois", "Votre logo et votre couleur", "5 Go de coffre-fort"] },
-  { name: "Business", price: "75 000", per: true, who: "Pour les entreprises et les agences.", cta: "Commencer l'essai", main: true,
-    items: ["Utilisateurs illimités", "500 documents par mois", "Votre propre domaine et vos emails", "Codes par SMS, envoi WhatsApp", "50 Go de coffre-fort"] },
-  { name: "Entreprise", price: "Sur devis", per: false, who: "Banques, assurances, administrations.", cta: "Nous contacter",
-    items: ["Volumes sur mesure", "Connexion à vos logiciels (API)", "Vérification d'identité", "Sans mention Soon Sign"] },
-];
 
 const FAQ = [
   ["La signature électronique est-elle valable en Côte d'Ivoire ?", "Oui. La loi n° 2013-546 relative aux transactions électroniques reconnaît la signature électronique. Soon Sign conserve, pour chaque document, les éléments qui permettent de prouver qui a signé, quand, et que le document n'a pas été modifié."],
@@ -32,7 +24,7 @@ export default function Site() {
       <div className="nav-bar">
         <header className="wrap nav-top">
           <a className="brand" href="#"><SoonSymbol size={36} />soon sign</a>
-          <nav aria-label="Sections"><a href="#comment">Comment ça marche</a><a href="#preuve">La preuve</a><a href="#tarifs">Tarifs</a><a className="btn" href="#demo">Demander une démo</a></nav>
+          <nav aria-label="Sections"><a href="#comment">Comment ça marche</a><a href="#preuve">La preuve</a><a href="#tarifs">Tarifs</a><a className="btn" href="/essai">Commencer l&apos;essai</a></nav>
         </header>
       </div>
       <div className="wrap">
@@ -40,7 +32,7 @@ export default function Site() {
           <div>
             <h1>Faites signer vos documents, même depuis un téléphone.</h1>
             <p className="lead">Scannez, envoyez par email ou WhatsApp, recevez le document signé avec « Lu et approuvé » et une preuve solide. Aux couleurs de votre entreprise.</p>
-            <div className="cta"><a className="btn lg" href="#demo">Demander une démo</a><a className="btn lg ghost" href="#comment">Voir comment ça marche</a></div>
+            <div className="cta"><a className="btn lg" href="/essai">Commencer l&apos;essai</a><a className="btn lg ghost" href="#comment">Voir comment ça marche</a></div>
           </div>
           <HeroDemo />
         </section>
@@ -86,11 +78,17 @@ export default function Site() {
         <div className="plans">
           {PLANS.map((p) => (
             <div key={p.name} className={p.main ? "plan main" : "plan"}>
-              <h3>{p.name}</h3>
+              <div><h3>{p.name}</h3><p className="muted small">{p.who}</p></div>
               <p className="price">{p.price}{p.per && <small> FCFA / mois</small>}</p>
-              <p className="muted small">{p.who}</p>
-              <ul>{p.items.map((i) => <li key={i}><Icon name="check" />{i}</li>)}</ul>
-              <a className={p.main ? "btn" : "btn ghost"} href="#demo">{p.cta}</a>
+              <a className={p.main ? "btn" : "btn ghost"} href={`/essai?plan=${p.id}`} aria-label={`${p.cta}, offre ${p.name}`}>{p.cta}</a>
+              <ul className="size">{p.size.map((i) => <li key={i}>{i}</li>)}</ul>
+              <p className="layers">{p.includes.length > 0
+                ? <>{p.includes.map((n) => <span key={n} className="layer"><Icon name="check" size={14} />Tout {n}</span>)}<b>et en plus</b></>
+                : <b>Tout pour bien démarrer</b>}</p>
+              {/* same name: opening one closes the other, so the card stays short */}
+              <div className="more">{p.items.map(([title, detail]) => (
+                <details key={title} name={p.id}><summary>{title}<Icon name="chevron" size={16} /></summary><p>{detail}</p></details>
+              ))}</div>
             </div>
           ))}
         </div>
@@ -104,7 +102,10 @@ export default function Site() {
       <div className="wrap" id="demo">
         <div className="end">
           <h2>Voyons ensemble vos documents à faire signer.</h2>
-          {contact && <a className="btn lg" href={`mailto:${contact}`} aria-label="Écrire à l'équipe Soon Sign">Demander une démo</a>}
+          <div className="row">
+            <a className="btn lg" href="/essai">Commencer l&apos;essai</a>
+            {contact && <a className="btn lg ghost" href={`mailto:${contact}?subject=${encodeURIComponent("Démonstration de Soon Sign")}`} aria-label="Demander une démo par email">Demander une démo</a>}
+          </div>
         </div>
         <footer><span>Soon Sign, une plateforme Soon. Abidjan, Côte d&apos;Ivoire.</span></footer>
       </div>

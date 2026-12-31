@@ -1,22 +1,24 @@
 """Soon platform console: served only on console.{platform_domain} (console.localhost in dev)."""
 import re
 from collections.abc import AsyncIterator
-from datetime import timedelta
+import unicodedata
+from datetime import date, timedelta
 from typing import Literal
 from uuid import UUID
 
 import jwt
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, Field
-from sqlalchemy import func, select
+from sqlalchemy import exists, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app import clock, db
-from app.frdates import ABIDJAN
+from app import billing, clock, db
+from app.config import Settings
+from app.frdates import ABIDJAN, abidjan
 from app.mailer import Mailer, get_mailer
-from app.models import Document, PlatformAdmin, Tenant, User
-from app.routers.auth import (_DUMMY_HASH, Login, _Collect, _commit_then_mail, _norm, check_invitee, invitation_mail,
+from app.models import Document, Event, Payment, PlatformAdmin, Tenant, User
+from app.routers.auth import (_DUMMY_HASH, Login, Mail, _Collect, _commit_then_mail, _norm, check_invitee, invitation_mail,
                               invite_user)
 from app.routers.branding import check_color
 from app.security import new_link_token, verify_password
@@ -79,6 +81,8 @@ class TenantPatch(BaseModel):
     status: Literal["trial", "active", "suspended"] | None = None
     plan: Plan | None = None
     retention_years: int | None = Field(None, ge=10, le=50)  # OHADA: commercial records kept at least 10 years
+    free: bool | None = None
+    monthly_price: int | None = Field(None, ge=0, le=100_000_000)  # 0: back to the price of the plan
 
 
 def _mono(name: str) -> str:
@@ -86,9 +90,36 @@ def _mono(name: str) -> str:
     return "".join(w[0] for w in words).upper() or name[0].upper()
 
 
+async def free_slug(session: AsyncSession, name: str) -> str:
+    """Address of a space opened without us: 'Koné & Fils' -> kone-fils, then kone-fils-2 if taken."""
+    ascii_name = unicodedata.normalize("NFKD", name).encode("ascii", "ignore").decode().lower()
+    base = re.sub(r"[^a-z0-9]+", "-", ascii_name)[:25].strip("-")
+    if len(base) < 3 or base in RESERVED_SLUGS:
+        base = f"{base}-sign".strip("-")
+    taken = set((await session.execute(select(Tenant.slug).where(Tenant.slug.startswith(base)))).scalars())
+    return next(s for s in (base, *(f"{base}-{n}" for n in range(2, len(taken) + 3))) if s not in taken)
+
+
+async def open_space(session: AsyncSession, tenant: Tenant, email: str, full_name: str, settings: Settings, *,
+                     trial: bool) -> list[Mail]:
+    """Saves the new tenant and invites its first administrator; the caller commits, then sends the emails."""
+    tenant.mono = _mono(tenant.name)
+    tenant.status = "trial" if trial else "active"
+    tenant.trial_ends_at = clock.now() + timedelta(days=billing.TRIAL_DAYS) if trial else None
+    session.add(tenant)
+    try:
+        await session.flush()
+    except IntegrityError:  # lost a race on the unique slug
+        raise HTTPException(409, "Cette adresse est déjà prise")
+    collect = _Collect()
+    await invite_user(session, tenant, email, full_name, "admin", collect, settings)
+    return collect.mails
+
+
 def _tenant(t: Tenant) -> dict:
     return {"id": str(t.id), "slug": t.slug, "name": t.name, "app_name": t.app_name, "color": t.color, "mono": t.mono,
-            "plan": t.plan, "status": t.status, "retention_years": t.retention_years, "trial_ends_at": t.trial_ends_at}
+            "plan": t.plan, "status": t.status, "retention_years": t.retention_years, "trial_ends_at": t.trial_ends_at,
+            "free": t.free, "monthly_price": t.monthly_price}
 
 
 @router.post("/login", status_code=204)
@@ -116,10 +147,80 @@ async def list_tenants(_: PlatformAdmin = Depends(current_admin), session: Async
     month_start = clock.now().astimezone(ABIDJAN).replace(day=1, hour=0, minute=0, second=0, microsecond=0)
     users = select(func.count()).where(User.tenant_id == Tenant.id).scalar_subquery()
     sent = select(func.count()).where(Document.tenant_id == Tenant.id, Document.sent_at >= month_start).scalar_subquery()
-    rows = await session.execute(select(Tenant, users, sent).order_by(Tenant.created_at, Tenant.slug))
-    # storage_bytes: document_versions has no size column yet; null until one exists.
+    paid = select(func.max(Payment.covers_until)).where(Payment.tenant_id == Tenant.id).scalar_subquery()
+    # shortcut: scans the events of each tenant; add an index on events (tenant_id, created_at) when this page slows down
+    seen = select(func.max(Event.created_at)).where(Event.tenant_id == Tenant.id).scalar_subquery()
+    pending = ~exists().where(User.tenant_id == Tenant.id, User.password_hash.is_not(None))
+    contact = (select(User.email).where(User.tenant_id == Tenant.id, User.role == "admin", User.disabled_at.is_(None))
+               .order_by(User.created_at).limit(1).scalar_subquery())
+    rows = await session.execute(select(Tenant, users, sent, paid, seen, pending, contact)
+                                 .order_by(Tenant.created_at, Tenant.slug))
+    today = abidjan(clock.now()).date()
     return [{"id": str(t.id), "slug": t.slug, "name": t.name, "plan": t.plan, "status": t.status, "users": u,
-             "sent_this_month": n, "storage_bytes": None, "trial_ends_at": t.trial_ends_at} for t, u, n in rows]
+             "sent_this_month": n, "trial_ends_at": t.trial_ends_at, "created_at": t.created_at,
+             "retention_years": t.retention_years, "billing": billing.state(t, until, today), "paid_until": until,
+             "price": billing.price(t), "monthly_price": t.monthly_price, "free": t.free, "last_activity": last,
+             "never_activated": never, "contact_email": email, "contact_phone": t.contact_phone,
+             "from_site": t.signup_ip is not None}
+            for t, u, n, until, last, never, email in rows]
+
+
+class PaymentIn(BaseModel):
+    amount: int = Field(gt=0, le=1_000_000_000)
+    method: Literal["mobile_money", "card", "transfer", "cash", "cheque"]
+    reference: str = Field("", max_length=200)
+    paid_on: date
+    months: int = Field(1, ge=1, le=36)
+
+
+def _payment(p: Payment) -> dict:
+    return {"id": str(p.id), "tenant_id": str(p.tenant_id), "amount": p.amount, "method": p.method,
+            "reference": p.reference, "paid_on": p.paid_on, "months": p.months, "covers_from": p.covers_from,
+            "covers_until": p.covers_until}
+
+
+@router.get("/payments")
+async def list_payments(_: PlatformAdmin = Depends(current_admin), session: AsyncSession = CONSOLE_DB) -> list[dict]:
+    """Newest first, with the client's name: the dashboard adds them up by month."""
+    # shortcut: every payment at once; page it past a few thousand
+    rows = await session.execute(select(Payment, Tenant.name).join(Tenant, Tenant.id == Payment.tenant_id)
+                                 .order_by(Payment.paid_on.desc(), Payment.created_at.desc()))
+    return [_payment(p) | {"tenant_name": name} for p, name in rows]
+
+
+@router.post("/tenants/{tenant_id}/payments", status_code=201)
+async def record_payment(tenant_id: UUID, body: PaymentIn, admin: PlatformAdmin = Depends(current_admin),
+                         session: AsyncSession = CONSOLE_DB) -> dict:
+    # locked: two payments recorded together follow each other instead of covering the same months
+    tenant = await session.get(Tenant, tenant_id, with_for_update=True)
+    if tenant is None:
+        raise HTTPException(404, "Entreprise introuvable")
+    if body.paid_on > abidjan(clock.now()).date():
+        raise HTTPException(422, "La date du paiement ne peut pas être dans le futur")
+    until = await session.scalar(select(func.max(Payment.covers_until)).where(Payment.tenant_id == tenant.id))
+    start, end = billing.covers(tenant, until, body.paid_on, body.months)
+    payment = Payment(tenant_id=tenant.id, recorded_by=admin.id, covers_from=start, covers_until=end,
+                      **body.model_dump() | {"reference": body.reference.strip()})
+    session.add(payment)
+    if tenant.status == "trial":
+        tenant.status = "active"  # a paying client; a suspended one is reopened by hand
+    await session.flush()
+    return _payment(payment)
+
+
+@router.delete("/payments/{payment_id}", status_code=204)
+async def delete_payment(payment_id: UUID, _: PlatformAdmin = Depends(current_admin),
+                         session: AsyncSession = CONSOLE_DB) -> None:
+    """Typing mistake. The last one only: the following ones were counted from its end."""
+    payment = await session.get(Payment, payment_id)
+    if payment is None:
+        raise HTTPException(404, "Paiement introuvable")
+    await session.get(Tenant, payment.tenant_id, with_for_update=True)
+    if await session.scalar(select(func.count()).where(Payment.tenant_id == payment.tenant_id,
+                                                       Payment.covers_until > payment.covers_until)):
+        raise HTTPException(409, "Supprimez d'abord les paiements enregistrés après celui-ci")
+    await session.delete(payment)
+    await session.flush()
 
 
 @router.post("/tenants", status_code=201)
@@ -132,21 +233,12 @@ async def create_tenant(body: TenantIn, request: Request, background: Background
     if not name or not body.admin_name.strip() or not body.admin_email.strip():
         raise HTTPException(422, "Le nom de l'entreprise et l'administrateur sont obligatoires")
     check_invitee(body.admin_email, body.admin_name)
-    taken = HTTPException(409, "Cette adresse est déjà prise")
     if await session.scalar(select(Tenant.id).where(Tenant.slug == body.slug)):
-        raise taken
-    now = clock.now()
+        raise HTTPException(409, "Cette adresse est déjà prise")
     tenant = Tenant(slug=body.slug, name=name, app_name=(body.app_name or "").strip() or f"{name} Sign",
-                    color=check_color(body.color), mono=_mono(name), plan=body.plan,
-                    status="trial" if body.trial else "active", trial_ends_at=now + timedelta(days=30) if body.trial else None)
-    session.add(tenant)
-    try:
-        await session.flush()
-    except IntegrityError:  # lost a race on the unique slug
-        raise taken
-    collect = _Collect()
-    await invite_user(session, tenant, body.admin_email, body.admin_name, "admin", collect, request.app.state.settings)
-    await _commit_then_mail(session, background, mailer, tenant, collect.mails)
+                    color=check_color(body.color), plan=body.plan)
+    mails = await open_space(session, tenant, body.admin_email, body.admin_name, request.app.state.settings, trial=body.trial)
+    await _commit_then_mail(session, background, mailer, tenant, mails)
     return _tenant(tenant)
 
 
@@ -159,6 +251,8 @@ async def update_tenant(tenant_id: UUID, body: TenantPatch, _: PlatformAdmin = D
     tenant = await session.get(Tenant, tenant_id)
     if tenant is None:
         raise HTTPException(404, "Entreprise introuvable")
+    if "monthly_price" in values:
+        values["monthly_price"] = values["monthly_price"] or None
     for k, v in values.items():
         setattr(tenant, k, v)
     await session.flush()

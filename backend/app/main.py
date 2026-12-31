@@ -6,14 +6,20 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
 from app.config import Settings
+from app.domains import make_domains
 from app.mailer import make_mailer
 from app.routers.auth import router as auth_router
 from app.routers.branding import router as branding_router
 from app.routers.console import router as console_router
+from app.routers.custom_domain import router as custom_domain_router
 from app.routers.documents import router as documents_router
+from app.routers.finance import router as finance_router
+from app.routers.org_email import router as org_email_router
 from app.routers.signing import router as signing_router
+from app.routers.trial import router as trial_router
 from app.routers.vault import router as vault_router
 from app.services.convert import ConversionError
+from app.sms import make_sms, make_whatsapp
 from app.storage import router as files_router
 from app.tenancy import router as tenancy_router
 
@@ -46,6 +52,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         _check_seal(settings)
     app.state.settings = settings
     app.state.mailer = make_mailer(settings)
+    app.state.domains = make_domains(settings)
+    app.state.sms = make_sms(settings)
+    app.state.whatsapp = make_whatsapp(settings)
 
     @app.exception_handler(RequestValidationError)
     async def invalid(request: Request, exc: RequestValidationError) -> JSONResponse:
@@ -63,9 +72,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(auth_router)
     app.include_router(files_router)
     app.include_router(branding_router)
+    app.include_router(org_email_router)
+    app.include_router(custom_domain_router)
     app.include_router(documents_router)
     app.include_router(signing_router)
     app.include_router(vault_router)
     app.include_router(console_router)
+    app.include_router(finance_router)
+    app.include_router(trial_router)
 
     return app

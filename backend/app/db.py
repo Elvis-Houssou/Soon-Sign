@@ -11,7 +11,8 @@ _makers: dict[str, async_sessionmaker[AsyncSession]] = {}
 
 def configure(settings: Settings) -> None:
     for role, url in (("app", settings.database_url), ("console", settings.console_database_url)):
-        _makers[role] = async_sessionmaker(create_async_engine(url), expire_on_commit=False)
+        # pre_ping: a database that went to sleep (Neon) has dropped the idle connections
+        _makers[role] = async_sessionmaker(create_async_engine(url, pool_pre_ping=True), expire_on_commit=False)
 
 
 async def dispose() -> None:

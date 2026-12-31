@@ -32,4 +32,17 @@ class Settings(BaseSettings):
     otp_ttl_minutes: int = 10
     otp_max_attempts: int = 5
     session_hours: int = 12
+    domains_backend: Literal["console", "cloudflare"] = "console"  # own addresses of the organisations
+    cloudflare_token: str = ""
+    cloudflare_zone: str = ""
+    domains_target: str = ""  # what the clients' CNAME points to; empty: clients.{platform_domain}
+    sms_backend: Literal["console", "orange", "twilio"] = "console"
+    sms_account: str = ""  # Twilio only: Account SID
+    sms_key: str = ""  # Orange: client id; Twilio: API key SID
+    sms_secret: str = ""
+    sms_sender: str = ""  # sender name registered at the provider, 11 characters at most
+    whatsapp_backend: Literal["console", "meta"] = "console"  # codes sent as WhatsApp messages
+    whatsapp_phone_id: str = ""  # Meta: id of the sending number
+    whatsapp_token: str = ""
+    whatsapp_template: str = "code_verification"  # approved "authentication" template, French, with a copy button
     ops_email: str = ""  # integrity alerts of the daily job; empty: logged only

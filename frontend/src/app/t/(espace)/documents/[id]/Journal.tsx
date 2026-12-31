@@ -1,6 +1,11 @@
 import { formatDateTime } from "@/lib/format";
 import type { DocEvent, DocSigner } from "@/lib/types";
 
+const PROOF: Record<string, string> = { email_code: "le code reçu par email", sms_code: "le code reçu par SMS",
+  whatsapp_code: "le code reçu par WhatsApp", phone_match: "son numéro de téléphone" };
+/** Where the codes went; `phone` is how events recorded the SMS before WhatsApp existed. */
+const sentTo = (d: Record<string, unknown>) => [d.email, (d.sms ?? d.phone) && `SMS au ${d.sms ?? d.phone}`, d.whatsapp && `WhatsApp au ${d.whatsapp}`].filter(Boolean).join(" et ");
+
 type Phrase = (who: string, data: Record<string, unknown>) => string;
 
 const PHRASES: Record<string, Phrase> = {
@@ -8,9 +13,9 @@ const PHRASES: Record<string, Phrase> = {
   sent: (_, d) => (typeof d.signers === "number" ? `Envoyé à ${d.signers} ${d.signers > 1 ? "destinataires" : "destinataire"}` : "Envoyé pour signature"),
   opened: (w) => `${w} a ouvert le document`,
   page_viewed: (w, d) => `${w} a lu la page ${d.page}`,
-  otp_sent: (w, d) => `Code envoyé à ${w}${d.email ? ` (${d.email})` : ""}`,
+  otp_sent: (w, d) => `Code envoyé à ${w}${sentTo(d) ? ` (${sentTo(d)})` : ""}`,
   otp_verified: (w) => `${w} a confirmé son code`,
-  identity_verified: (w, d) => `${w} a prouvé son identité ${d.method === "phone_match" ? "avec son numéro de téléphone" : "avec le code reçu par email"}`,
+  identity_verified: (w, d) => `${w} a prouvé son identité avec ${PROOF[String(d.method)] ?? PROOF.email_code}`,
   signed: (w) => `${w} a signé`,
   refused: (w, d) => `${w} a refusé de signer${d.reason ? ` : « ${d.reason} »` : ""}`,
   completed: () => "Toutes les signatures sont faites, document scellé",

@@ -14,10 +14,11 @@ from app.frdates import abidjan
 from app.mailer import Mailer, get_mailer, render
 from app.models import Document, DocumentVersion, DocumentWatcher, Event, Folder, Signer, Tenant, User
 from app.refs import next_ref
-from app.routers.auth import Mail, _commit_then_mail, _link, valid_email
+from app.routers.auth import Mail, _commit_then_mail, _link, author_of, valid_email
 from app.security import current_user, hash_token, signer_link_token
 from app.services import convert
 from app.services.verify import MAX_PHONE_ATTEMPTS, valid_phone
+from app.sms import State, e164, phone_states
 from app.storage import Storage, get_storage, version_key
 from app.tenancy import current_tenant, TENANT_DB
 
@@ -71,7 +72,7 @@ async def create_document(
     label = "Scan original" if kinds[0] == "image" else "Fichier importé"
     session.add_all([
         DocumentVersion(tenant_id=doc.tenant_id, document_id=doc.id, seq=1, kind="original", storage_key=key,
-                        sha256=sha, page_count=pages, label=label),
+                        sha256=sha, size_bytes=len(pdf), page_count=pages, label=label),
         Event(tenant_id=doc.tenant_id, document_id=doc.id, type="created", data={"user_id": str(user.id)},
               **_audit(request)),
     ])
@@ -109,7 +110,7 @@ async def reorder_pages(
     key = version_key(doc.tenant_id, doc.id, seq, "original")
     sha = await run_in_threadpool(storage.put, key, pdf, "application/pdf")
     session.add(DocumentVersion(tenant_id=doc.tenant_id, document_id=doc.id, seq=seq, kind="original",
-                                storage_key=key, sha256=sha, page_count=len(order), label="Pages réorganisées"))
+                                storage_key=key, sha256=sha, size_bytes=len(pdf), page_count=len(order), label="Pages réorganisées"))
     await session.flush()
     return {"page_count": len(order)}
 
@@ -127,7 +128,7 @@ class SignerIn(BaseModel):
     email: str | None = Field(None, max_length=254)
     phone: str | None = Field(None, max_length=40)
     role: Literal["signer", "cc"] = "signer"
-    channel: Literal["email", "link"] = "email"  # link: the sender shares it (WhatsApp...), no invitation email
+    channel: Literal["email", "link", "both"] = "email"  # link: the sender shares it (WhatsApp...), no invitation email
     field: FieldIn | None = None
 
 
@@ -137,6 +138,8 @@ class SendIn(BaseModel):
     mode: Literal["approval", "read_required", "receipt"] = "approval"
     placement: Literal["auto", "manual"] = "auto"
     sequential: bool = False
+    phone_code: bool = False  # advanced level only: codes go to the phones instead of the emails
+    phone_via: Literal["sms", "whatsapp"] | None = None  # for those codes, and for the signers reached both ways
     initials_each_page: bool = False
     message: str = Field("", max_length=2000)
     expires_at: date | None = None
@@ -168,22 +171,34 @@ def _invite(settings: Settings, tenant: Tenant, sender: User, doc: Document, sig
         return None
     html = render("invite", tenant=tenant, full_name=signer.full_name, sender=sender.full_name, title=doc.title,
                   message=doc.message, link=_sign_url(settings, tenant, signer))
-    return signer.email, f"{tenant.app_name} : {sender.full_name} vous invite à signer « {doc.title} »", html
+    return signer.email, f"{tenant.app_name} : {sender.full_name} vous invite à signer « {doc.title} »", html, [], author_of(sender)
 
 
-def _check_send(body: SendIn, page_count: int) -> None:
+def _check_send(body: SendIn, page_count: int, phones: dict[str, State]) -> None:
     if not any(s.role == "signer" for s in body.signers):
         raise HTTPException(422, "Ajoutez au moins un signataire")
     for s in body.signers:
         if not s.full_name.strip():
             raise HTTPException(422, "Le nom de chaque destinataire est obligatoire")
-        by_link = s.role == "signer" and s.channel == "link"
+        by_link = s.role == "signer" and s.channel in ("link", "both")
         if by_link and not (s.phone or "").strip():
             raise HTTPException(422, f"Indiquez le numéro de téléphone de {s.full_name.strip()} pour lui envoyer le lien")
         if by_link and not valid_phone(s.phone):
             raise HTTPException(422, f"Numéro de téléphone invalide : {s.phone}")
-        if (s.email or not by_link) and not valid_email(s.email or ""):  # a cc and an email signer need one
+        if (s.email or not by_link or s.channel == "both") and not valid_email(s.email or ""):  # optional for a link only
             raise HTTPException(422, f"Adresse email invalide : {s.email or ''}")
+    if body.phone_code and body.phone_via is None:
+        raise HTTPException(422, "Choisissez comment envoyer les codes : SMS ou WhatsApp")
+    texted = [s for s in body.signers if s.role == "signer" and (body.phone_code or s.channel == "both")]
+    if texted and body.phone_via and body.signature_level == "advanced":
+        name = "SMS" if body.phone_via == "sms" else "WhatsApp"
+        if phones[body.phone_via] != "ready":
+            raise HTTPException(403, f"Les codes par {name} sont inclus dans les plans Business et Entreprise"
+                                if phones[body.phone_via] == "plan" else f"Les codes par {name} ne sont pas encore disponibles")
+        for s in texted:
+            if e164(s.phone) is None:
+                raise HTTPException(422, f"Indiquez le numéro de mobile de {s.full_name.strip()} pour lui envoyer "
+                                    f"le code par {name}. Exemple : 07 00 00 00 00, ou +33… pour l'étranger.")
     emails = [s.email.strip().lower() for s in body.signers if s.email]
     if len(set(emails)) != len(emails):
         raise HTTPException(422, "Chaque destinataire doit avoir une adresse email différente")
@@ -223,7 +238,7 @@ async def send_document(
         raise HTTPException(409, "Ce document a déjà été envoyé")
     latest = (await session.execute(select(DocumentVersion).where(DocumentVersion.document_id == doc.id)
                                     .order_by(DocumentVersion.seq.desc()).limit(1))).scalar_one()
-    _check_send(body, latest.page_count)
+    _check_send(body, latest.page_count, phone_states(request, tenant))
     await _check_watchers(session, user, body.watchers)
     if body.folder_id is not None:
         if await session.get(Folder, body.folder_id) is None:
@@ -233,6 +248,8 @@ async def send_document(
     now = clock.now()
     doc.status, doc.sent_at = "sent", now
     doc.signature_level, doc.placement, doc.sequential = body.signature_level, body.placement, body.sequential
+    advanced = body.signature_level == "advanced"
+    doc.phone_code, doc.phone_via = body.phone_code and advanced, body.phone_via if advanced else None
     doc.initials_each_page, doc.message, doc.mode = body.initials_each_page, body.message, body.mode
     # Abidjan is GMT: the link stays valid until the end of the chosen day.
     doc.expires_at = body.expires_at and datetime.combine(body.expires_at, time.max, tzinfo=UTC)
@@ -242,7 +259,7 @@ async def send_document(
     key = version_key(doc.tenant_id, doc.id, seq, "sent")
     sha = await run_in_threadpool(storage.put, key, pdf, "application/pdf")
     session.add(DocumentVersion(tenant_id=doc.tenant_id, document_id=doc.id, seq=seq, kind="sent", storage_key=key,
-                                sha256=sha, page_count=latest.page_count, label="Envoyé pour signature"))
+                                sha256=sha, size_bytes=len(pdf), page_count=latest.page_count, label="Envoyé pour signature"))
 
     signers, mails, notify_next = [], [], True
     for position, s in enumerate(body.signers, 1):
@@ -264,7 +281,8 @@ async def send_document(
     session.add_all(signers)
     to = ", ".join(s.full_name for s in signers if s.role == "signer")
     mails += [(s.email, f"{tenant.app_name} : {user.full_name} vous a mis en copie de « {doc.title} »",
-               render("cc_notice", tenant=tenant, full_name=s.full_name, sender=user.full_name, title=doc.title, to=to))
+               render("cc_notice", tenant=tenant, full_name=s.full_name, sender=user.full_name, title=doc.title, to=to),
+               [], user.email)
               for s in signers if s.role == "cc"]
     for watcher_id in dict.fromkeys(body.watchers):
         session.add(DocumentWatcher(tenant_id=doc.tenant_id, document_id=doc.id, user_id=watcher_id))
@@ -512,7 +530,7 @@ async def document_detail(
         .order_by(User.full_name))).all()
 
     def link(s: Signer) -> str | None:  # the sender shares it themself: shown while it still works
-        live = editable and s.role == "signer" and s.channel == "link" and s.status in ("notified", "opened")
+        live = editable and s.role == "signer" and s.channel in ("link", "both") and s.status in ("notified", "opened")
         return _sign_url(settings, tenant, s) if live and d.status == "sent" else None
 
     return {

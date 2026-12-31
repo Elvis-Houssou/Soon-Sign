@@ -20,7 +20,7 @@ async def test_host_is_case_insensitive(client, make_tenant):
     assert r.status_code == 200
 
 
-async def test_unknown_subdomain(client):
+async def test_unknown_subdomain(client, database):
     r = await client.get("/api/tenant", headers={"Host": "inconnu.soonsign.ci"})
     assert r.status_code == 404 and r.json()["detail"] == "Espace introuvable"
 

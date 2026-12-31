@@ -20,10 +20,13 @@ from sqlalchemy import func, select
 from app import clock, db
 from app.config import Settings
 from app.frdates import fr_date
+from app.domains import Domains, make_domains
 from app.mailer import Mailer, make_mailer, render
 from app.models import Document, DocumentVersion, Event, Tenant, User
 from app.routers.auth import _send_quietly
+from app.routers.custom_domain import refresh_domain
 from app.routers.documents import Mail, remind_waiting
+from app.routers.org_email import refresh
 from app.routers.vault import purge
 from app.storage import Storage, make_storage
 
@@ -117,8 +120,30 @@ async def _purge_trash(tenant: Tenant, now: datetime, settings: Settings, storag
     return purged
 
 
+async def _mail_domain(tenant: Tenant, mailer: Mailer) -> None:
+    """The organisation's DNS records appeared or disappeared since yesterday, without anyone opening the page."""
+    try:
+        async with tenant_session(tenant.id) as s:
+            row = (await s.execute(select(Tenant).where(Tenant.id == tenant.id).with_for_update())).scalar_one()
+            if row.mail_domain_id:
+                await refresh(row, mailer)
+    except Exception:
+        log.exception("Vérification du domaine d'envoi impossible pour %s", tenant.slug)
+
+
+async def _custom_domain(tenant: Tenant, domains: Domains) -> None:
+    """Their address started or stopped working: new links follow, without anyone opening the page."""
+    try:
+        async with tenant_session(tenant.id) as s:
+            row = (await s.execute(select(Tenant).where(Tenant.id == tenant.id).with_for_update())).scalar_one()
+            if row.custom_domain_id:
+                await refresh_domain(row, domains)
+    except Exception:
+        log.exception("Vérification de l'adresse personnalisée impossible pour %s", tenant.slug)
+
+
 async def _tenant(tenant: Tenant, now: datetime, settings: Settings, mailer: Mailer, storage: Storage,
-                  counts: dict[str, int], problems: list[str]) -> None:
+                  domains: Domains | None, counts: dict[str, int], problems: list[str]) -> None:
     mails: list[Mail] = []
     active = tenant.status != "suspended"  # a suspended account still expires documents, but sends no email
     async with tenant_session(tenant.id) as s:
@@ -127,23 +152,28 @@ async def _tenant(tenant: Tenant, now: datetime, settings: Settings, mailer: Mai
     counts["expired"] += expired
     counts["reminded"] += reminded
     # Committed above: no email for a row that could still roll back.
-    for to, subject, body, *attachments in mails if active else []:
-        await _send_quietly(mailer, to, subject, body, tenant, *attachments)
+    for to, subject, body, *rest in mails if active else []:
+        await _send_quietly(mailer, to, subject, body, tenant, *rest)
+    if tenant.mail_domain_id:
+        await _mail_domain(tenant, mailer)
+    if domains and tenant.custom_domain_id:
+        await _custom_domain(tenant, domains)
     counts["integrity_errors"] += await _integrity(tenant, now, storage, problems)
     counts["purged"] += await _purge_trash(tenant, now, settings, storage)
 
 
 async def run_daily(now: datetime, *, settings: Settings | None = None, mailer: Mailer | None = None,
-                    storage: Storage | None = None) -> dict[str, int]:
+                    storage: Storage | None = None, domains: Domains | None = None) -> dict[str, int]:
     settings = settings or Settings()
     mailer, storage = mailer or make_mailer(settings), storage or make_storage(settings)
+    domains = domains or make_domains(settings)
     async with asynccontextmanager(db.console_session)() as s:
         tenants = (await s.execute(select(Tenant).order_by(Tenant.slug))).scalars().all()
     counts = {"reminded": 0, "expired": 0, "integrity_errors": 0, "purged": 0}
     problems: list[str] = []
     for tenant in tenants:
         try:
-            await _tenant(tenant, now, settings, mailer, storage, counts, problems)
+            await _tenant(tenant, now, settings, mailer, storage, domains, counts, problems)
         except Exception:
             log.exception("Tâche quotidienne : échec pour l'entreprise %s", tenant.slug)
     if problems and settings.ops_email:

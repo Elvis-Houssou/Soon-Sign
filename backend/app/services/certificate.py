@@ -19,7 +19,9 @@ def mask_phone(raw: str | None) -> str:
 LEVELS = {"simple": "Simple (lien personnel)", "advanced": "Avancé (identité vérifiée avant l'ouverture du document)"}
 MODES = {"approval": "Lu et approuvé", "read_required": "Lu et approuvé, lecture complète obligatoire",
          "receipt": "Accusé de réception"}
-METHODS = {"email_code": "code à usage unique envoyé par email", "phone_match": "confirmation du numéro de téléphone"}
+METHODS = {"email_code": "code à usage unique envoyé par email", "sms_code": "code à usage unique envoyé par SMS",
+           "whatsapp_code": "code à usage unique envoyé par WhatsApp",
+           "phone_match": "confirmation du numéro de téléphone"}
 EVENTS = {"created": "Création du document", "sent": "Envoi pour signature", "reminded": "Relance",
           "opened": "Ouverture du lien de signature", "page_viewed": "Lecture d'une page",
           "otp_sent": "Envoi du code de vérification", "otp_verified": "Code de vérification validé",
@@ -71,6 +73,9 @@ def certificate_pdf(document: Document, signers: list[Signer], events: list[Even
             reading = (f"a signé sans lire toutes les pages ({viewed} sur {total})" if viewed < total
                        else f"a lu les {total} pages")
         verified = by_signer.get((s.id, "identity_verified"))
+        # a signer reached by email and by phone passed two checks at the same moment
+        proofs = [e.data for e in events if verified and e.signer_id == s.id and e.type == "identity_verified"
+                  and e.created_at == verified.created_at]
         otp = by_signer.get((s.id, "otp_verified"))  # documents signed before verification at opening
         contact = mask_email(s.email) if s.email else f"téléphone {mask_phone(s.phone)}"
         story += [p(f"<b>{_t(s.full_name)}</b> ({_t(contact)})"),
@@ -78,8 +83,8 @@ def certificate_pdf(document: Document, signers: list[Signer], events: list[Even
         if "full_name" in data:  # typed by the signer when signing, as stamped on the PDF
             story.append(p(f"Nom déclaré : {_t(data['full_name'])} — Lieu : {_t(data.get('place', '—'))}"))
         if verified:
-            how = METHODS.get(verified.data.get("method"), "")
-            story.append(p(f"Identité vérifiée le {gmt(verified.created_at)} par {_t(how)} ({_t(verified.data.get('target', ''))})"))
+            how = " et par ".join(f"{METHODS.get(d.get('method'), '')} ({d.get('target', '')})" for d in proofs)
+            story.append(p(f"Identité vérifiée le {gmt(verified.created_at)} par {_t(how)}"))
         elif otp:
             sent_to = f" (code envoyé à {_t(otp.data['email'])})" if otp.data and otp.data.get("email") else ""
             story.append(p(f"Code de vérification validé le {gmt(otp.created_at)}{sent_to}"))

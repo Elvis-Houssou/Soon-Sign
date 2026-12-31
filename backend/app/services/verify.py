@@ -1,7 +1,7 @@
 """Identity check before a signer may open an advanced document.
 
-One method per channel. Adding SMS later means one new method here (send a code to the phone, then the same
-code check as email) and choosing it in method_for(); the routes do not change.
+One check per channel: a code by email, or the phone number typed again for a shared link. The sender may ask for a
+code on the phone (SMS or WhatsApp) instead, for the whole document. A signer reached both ways passes both checks.
 """
 import hashlib
 import hmac
@@ -42,12 +42,19 @@ def required(doc: Document) -> bool:
     return doc.signature_level == "advanced"
 
 
-def method_for(signer: Signer) -> str:
-    return "phone_match" if signer.channel == "link" else "email_code"
+def methods_for(signer: Signer, doc: Document) -> list[str]:
+    by_phone = f"{doc.phone_via}_code" if doc.phone_via else "phone_match"
+    if signer.channel == "both":
+        return ["email_code", by_phone]
+    if doc.phone_code:
+        return [by_phone]
+    return ["phone_match" if signer.channel == "link" else "email_code"]
 
 
-def target_masked(signer: Signer) -> str:
-    return mask_phone(signer.phone) if method_for(signer) == "phone_match" else mask_email(signer.email or "")
+def checks(signer: Signer, doc: Document) -> list[dict[str, str]]:
+    """Each check with where it goes, masked: shown to the signer, then kept in the evidence."""
+    return [{"method": m, "target": mask_email(signer.email or "") if m == "email_code" else mask_phone(signer.phone)}
+            for m in methods_for(signer, doc)]
 
 
 def phone_matches(signer: Signer, typed: str | None) -> bool:

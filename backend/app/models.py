@@ -1,8 +1,8 @@
 import uuid
-from datetime import datetime
+from datetime import date, datetime
 from typing import Any
 
-from sqlalchemy import ARRAY, CHAR, DateTime, ForeignKey, ForeignKeyConstraint, Integer, Text, UniqueConstraint, func
+from sqlalchemy import ARRAY, CHAR, BigInteger, DateTime, ForeignKey, ForeignKeyConstraint, Integer, Numeric, Text, UniqueConstraint, func
 from sqlalchemy.dialects.postgresql import INET, JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
@@ -41,12 +41,72 @@ class Tenant(Entity):
     status: Mapped[str]  # trial | active | suspended
     retention_years: Mapped[int] = mapped_column(server_default="10")
     trial_ends_at: Mapped[datetime | None]
+    org_email: Mapped[str | None]  # replies go there; also the sender once mail_verified
+    mail_domain: Mapped[str | None] = mapped_column(unique=True)
+    mail_domain_id: Mapped[str | None]  # id at the email provider
+    mail_verified: Mapped[bool] = mapped_column(server_default="false")
+    mail_from_staff: Mapped[bool] = mapped_column(server_default="false")  # each colleague's own address instead
+    custom_domain: Mapped[str | None] = mapped_column(unique=True)  # signe.client.com
+    custom_domain_id: Mapped[str | None]  # id at the provider
+    custom_domain_ok: Mapped[bool] = mapped_column(server_default="false")  # new links use it
+    free: Mapped[bool] = mapped_column(server_default="false")  # offered by Soon: never late
+    monthly_price: Mapped[int | None]  # FCFA; None: the price of the plan
+    contact_phone: Mapped[str | None]  # given on the trial form
+    signup_ip: Mapped[Any | None] = mapped_column(INET)  # trial form only, to limit abuse
+
+    @property
+    def pro(self) -> bool:
+        """Own emails, own address and codes sent to phones."""
+        return self.plan in ("business", "enterprise")
 
 
 class PlatformAdmin(Entity):
     __tablename__ = "platform_admins"
     email: Mapped[str] = mapped_column(unique=True)
     password_hash: Mapped[str]
+
+
+class Payment(TenantScoped, Entity):
+    """Recorded by hand in the console; the app role cannot read this table."""
+    __tablename__ = "payments"
+    amount: Mapped[int]  # FCFA
+    method: Mapped[str]  # mobile_money | card | transfer | cash | cheque
+    reference: Mapped[str] = mapped_column(server_default="")
+    paid_on: Mapped[date]
+    months: Mapped[int]
+    covers_from: Mapped[date]
+    covers_until: Mapped[date]  # last day paid
+    recorded_by: Mapped[uuid.UUID] = mapped_column(ForeignKey("platform_admins.id"))
+
+
+class UsageCounter(Base):
+    """Messages sent for a client in a month; written by app/usage.py."""
+    __tablename__ = "usage_counters"
+    tenant_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("tenants.id"), primary_key=True)
+    month: Mapped[date] = mapped_column(primary_key=True)
+    kind: Mapped[str] = mapped_column(primary_key=True)  # email | sms | whatsapp
+    quantity: Mapped[int] = mapped_column(BigInteger)
+
+
+class Expense(Entity):
+    """Invoice of a provider, typed in the console; the app role cannot read this table."""
+    __tablename__ = "expenses"
+    service: Mapped[str]  # key of costs.SERVICES
+    month: Mapped[date]  # first month covered, on its first day
+    months: Mapped[int]
+    amount: Mapped[float] = mapped_column(Numeric(14, 2))
+    currency: Mapped[str]  # XOF | EUR | USD
+    amount_xof: Mapped[int]
+    note: Mapped[str] = mapped_column(server_default="")
+    recorded_by: Mapped[uuid.UUID] = mapped_column(ForeignKey("platform_admins.id"))
+
+
+class CostSettingsRow(Base):
+    """One row: prices of the providers as changed in the console (costs.CostSettings)."""
+    __tablename__ = "cost_settings"
+    id: Mapped[bool] = mapped_column(primary_key=True)
+    data: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    updated_by: Mapped[uuid.UUID] = mapped_column(ForeignKey("platform_admins.id"))
 
 
 class User(TenantScoped, Entity):
@@ -76,6 +136,8 @@ class Document(TenantScoped, Entity):
     title: Mapped[str]
     status: Mapped[str] = mapped_column(server_default="draft")
     signature_level: Mapped[str] = mapped_column(server_default="advanced")  # simple | advanced
+    phone_code: Mapped[bool] = mapped_column(server_default="false")  # advanced only: every code goes to the phone, not the email
+    phone_via: Mapped[str | None]  # sms | whatsapp: how codes reach the phones; None: the number is typed again
     placement: Mapped[str] = mapped_column(server_default="auto")  # auto | manual
     mode: Mapped[str] = mapped_column(server_default="approval")  # approval | read_required | receipt
     sequential: Mapped[bool] = mapped_column(server_default="false")
@@ -98,6 +160,7 @@ class DocumentVersion(TenantScoped, Entity):
     storage_key: Mapped[str]
     sha256: Mapped[str] = mapped_column(CHAR(64))
     page_count: Mapped[int]
+    size_bytes: Mapped[int] = mapped_column(BigInteger, server_default="0")
     label: Mapped[str] = mapped_column(server_default="")
 
 
@@ -110,7 +173,7 @@ class Signer(TenantScoped, Entity):
     email: Mapped[str | None]  # None only for a 'link' signer
     phone: Mapped[str | None]
     role: Mapped[str] = mapped_column(server_default="signer")  # signer | cc
-    channel: Mapped[str] = mapped_column(server_default="email")  # email | link (shared by the sender, e.g. WhatsApp)
+    channel: Mapped[str] = mapped_column(server_default="email")  # email | link (shared by the sender, e.g. WhatsApp) | both
     verify_attempts: Mapped[int] = mapped_column(server_default="0")  # wrong phone numbers; reset by a reminder
     status: Mapped[str] = mapped_column(server_default="pending")
     token_hash: Mapped[str] = mapped_column(unique=True)

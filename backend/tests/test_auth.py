@@ -256,7 +256,7 @@ async def test_forgot_token_is_committed_when_mail_is_sent(app, tenant_client, m
     seen = []
 
     class Checking:
-        async def send(self, to, subject, html, tenant, attachments=[]):  # noqa: B006
+        async def send(self, to, subject, html, tenant, attachments=[], author=""):  # noqa: B006
             from app.mailer import OutboxMessage
             token = OutboxMessage(to, subject, html).link_token
             async with console_session() as s:  # another connection: sees only committed data

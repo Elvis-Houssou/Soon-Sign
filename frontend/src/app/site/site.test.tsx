@@ -27,7 +27,29 @@ describe("page d'accueil", () => {
     expect(steps.map((s) => s.querySelector("h3")?.textContent)).toEqual(["Scannez ou importez", "Envoyez", "Recevez le document signé"]);
     for (const p of ["Starter", "Business", "Entreprise"]) expect(screen.getByRole("heading", { name: p, level: 3 })).toBeInTheDocument();
     expect(screen.getByText("La signature électronique est-elle valable en Côte d'Ivoire ?").closest("details")).not.toBeNull();
-    expect(screen.getByRole("link", { name: "Écrire à l'équipe Soon Sign" })).toHaveAttribute("href", "mailto:contact@soonsign.ci");
+    expect(screen.getByRole("link", { name: "Demander une démo par email" }).getAttribute("href")).toMatch(/^mailto:contact@soonsign\.ci/);
+  });
+
+  it("chaque offre montre qu'elle contient les précédentes", () => {
+    render(<Site />);
+    const plan = (n: string) => screen.getByRole("heading", { name: n, level: 3 }).closest(".plan")!;
+    expect(plan("Starter")).not.toHaveTextContent("et en plus");
+    expect(plan("Business")).toHaveTextContent(/Tout Starter.*et en plus.*Codes par SMS ou WhatsApp/);
+    expect(plan("Entreprise")).toHaveTextContent(/Tout Starter.*Tout Business.*et en plus/);
+  });
+
+  it("commencer l'essai mène au formulaire, avec l'offre choisie", () => {
+    render(<Site />);
+    expect(screen.getByRole("link", { name: "Commencer l'essai, offre Starter" })).toHaveAttribute("href", "/essai?plan=starter");
+    expect(screen.getByRole("link", { name: "Demander un devis, offre Entreprise" })).toHaveAttribute("href", "/essai?plan=enterprise");
+    for (const a of screen.getAllByRole("link", { name: "Commencer l'essai" })) expect(a).toHaveAttribute("href", "/essai");
+  });
+
+  it("chaque avantage se déplie sur une explication", () => {
+    render(<Site />);
+    const adv = screen.getByText("Votre propre adresse").closest("details")!;
+    expect(adv).toHaveTextContent(/signe\.votre-entreprise\.com/);
+    expect(adv).not.toHaveAttribute("open");
   });
 
   it("sans adresse de contact, pas de lien mailto", () => {

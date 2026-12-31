@@ -38,6 +38,12 @@ h3{font-size:1rem;font-weight:600}
 .field label{font-weight:600;font-size:.9rem}
 .input{width:100%;border:1px solid var(--trait);background:var(--blanc);border-radius:var(--r);padding:11px 13px}
 .input:focus{border-color:var(--brand);outline:none;box-shadow:0 0 0 3px var(--brand-soft)}
+.pw{position:relative}
+.pw .input{padding-right:48px}
+.pw .input::-ms-reveal{display:none}
+.pw button{position:absolute;inset:0 0 0 auto;width:46px;display:grid;place-items:center;border:0;background:none;color:inherit;opacity:.65;cursor:pointer;border-radius:var(--r)}
+.pw button:hover{opacity:1}
+.pw button:focus-visible{opacity:1;outline:2px solid var(--brand);outline-offset:-4px}
 .hint{font-size:.82rem;color:var(--gris)}
 
 /* Statuts */
@@ -301,10 +307,11 @@ tr:hover .rowact,tr:focus-within .rowact{opacity:1}
 .pagegrid .sheet .grip{position:absolute;right:6px;top:6px;width:32px;height:32px;background:rgba(255,255,255,.94);box-shadow:0 1px 3px rgba(23,26,38,.2)}
 .pagegrid .acts{display:flex}
 .pagegrid .acts .btn{padding:8px}
-.paper{position:relative;width:min(520px,100%,max(300px,calc((100dvh - 300px)/1.414)))}
-.paper canvas{width:100%!important;height:auto;box-shadow:0 10px 26px -16px rgba(23,26,38,.4)}
+.paper{position:relative;width:min(720px,100%,max(300px,calc((100dvh - 160px)/var(--ratio,1.414))));margin-inline:auto}
+.paper canvas{width:100%!important;box-shadow:0 10px 26px -16px rgba(23,26,38,.4)}
 .preview{min-width:0}
-.slot{padding:2px;overflow:hidden;line-height:1.3}
+.slot{padding:0;overflow:hidden}
+.slot svg{display:block;min-width:0;min-height:0;pointer-events:none}
 .slot.free{cursor:grab;touch-action:none;overflow:visible}
 .slot.free:active{cursor:grabbing}
 .slot .handle{position:absolute;right:-7px;bottom:-7px;width:16px;height:16px;border-radius:4px;background:var(--c);border:2px solid #fff;cursor:nwse-resize;touch-action:none}
@@ -712,11 +719,11 @@ tr:hover .rowact,tr:focus-within .rowact{opacity:1}
 .site .demo{background:#E9EBF1;border-radius:20px;padding:36px 40px;position:relative}
 .site .demo .page{font-size:9px;max-width:400px;margin:0 auto}
 .site .demo .ln{height:6px;background:#EEF0F5;border-radius:3px;margin-bottom:9px}
-.site .demo .foot{position:absolute;right:9%;bottom:9%;width:58%;height:26%}
-.site .demo .stamp{position:absolute;left:0;top:0;border:2px solid var(--tampon);color:var(--tampon);border-radius:4px;padding:5px 9px;transform:rotate(-4deg);font-weight:700;font-size:11px;line-height:1.3}
-.site .demo .stamp small{display:block;font-weight:500;font-size:9px}
-.site .demo svg.sig{position:absolute;right:0;top:22%;width:78%;overflow:visible}
-.site .demo .proof{position:absolute;left:0;right:0;bottom:0;border-top:1px solid var(--trait);padding-top:4px;font-size:8px;color:var(--gris)}
+.site .demo .foot{position:absolute;right:8%;bottom:6%;width:52%;aspect-ratio:3/2;border:1px solid #1B2FB3;border-radius:6px;color:#0B1440;font-family:"Times New Roman",Times,serif;text-align:center}
+.site .demo .stamp{position:absolute;inset:8% 0 auto;font-weight:700;font-style:italic;font-size:17px;line-height:1.2}
+.site .demo .stamp small{display:block;font-weight:400;font-style:normal;font-size:10px;margin-top:5px}
+.site .demo svg.sig{position:absolute;left:19%;top:44%;width:62%;overflow:visible}
+.site .demo .proof{position:absolute;left:23%;right:23%;bottom:6%;border-top:1px solid #0B1440;padding-top:2px;font-size:10.5px;font-weight:700}
 .site .demo .done{position:absolute;left:24px;bottom:24px;background:#fff;border-radius:999px;padding:8px 14px 8px 10px;display:flex;gap:8px;align-items:center;font-weight:600;font-size:.9rem;box-shadow:0 10px 24px -12px rgba(23,26,38,.4)}
 .site .demo .done i{width:22px;height:22px;border-radius:50%;background:var(--valide);display:grid;place-items:center}
 .site .demo .done svg{width:14px;height:14px;stroke:#fff}

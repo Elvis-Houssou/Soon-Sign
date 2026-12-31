@@ -10,7 +10,7 @@ test("accusé de réception par lien WhatsApp : numéro vérifié, réception si
 
   await page.goto(`${origin()}/connexion`);
   await page.getByLabel("Email").fill(process.env.E2E_EMAIL!);
-  await page.getByLabel("Mot de passe").fill(process.env.E2E_PASSWORD!);
+  await page.getByLabel("Mot de passe", { exact: true }).fill(process.env.E2E_PASSWORD!);
   await page.getByRole("button", { name: "Se connecter" }).click();
   await page.getByRole("link", { name: "Nouveau document" }).first().click();
 
@@ -21,9 +21,10 @@ test("accusé de réception par lien WhatsApp : numéro vérifié, réception si
 
   // Destinataire sans email, lien par WhatsApp, niveau avancé (identité vérifiée), accusé de réception
   await page.getByLabel("Nom").first().fill("Awa Traoré");
-  await page.getByLabel("Envoi").first().selectOption({ label: "Lien (WhatsApp)" });
-  await page.getByLabel("Téléphone WhatsApp").first().fill("+225 07 01 02 03 04");
-  await page.getByRole("radio", { name: /Accusé de réception/ }).click();
+  await page.getByText("Par WhatsApp", { exact: true }).click();
+  await page.getByText("Par email", { exact: true }).click();
+  await page.getByLabel("Numéro WhatsApp").first().fill("+225 07 01 02 03 04");
+  await page.getByRole("radio", { name: /Accusé de réception/ }).check({ force: true });
   await page.getByRole("button", { name: "Continuer" }).click();
   await page.getByRole("button", { name: "Continuer" }).click();
   await expect(page.getByText("Accusé de réception")).toBeVisible();

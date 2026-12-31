@@ -3,7 +3,7 @@
 import gsap from "gsap";
 import { useEffect, useRef } from "react";
 
-/** The one moment of the home page: stamp, then the signature draws itself, then « Signé ». */
+/** The one moment of the home page: « Lu et approuvé », then the signature draws itself, then « Signé ». */
 export function HeroDemo() {
   const root = useRef<HTMLDivElement>(null);
   const tl = useRef<gsap.core.Timeline>(undefined);
@@ -35,19 +35,19 @@ export function HeroDemo() {
   }, []);
 
   return (
-    <div className="demo" ref={root} aria-label="Animation : un document reçoit le cachet Lu et approuvé puis une signature">
+    <div className="demo" ref={root} aria-label="Animation : un document reçoit la mention « Lu et approuvé » puis une signature">
       <div className="page">
         <p className="ttl">Contrat de prestation 2027</p>
         {[100, 100, 82, 100, 66, 100, 90, 48].map((w, i) => <div key={i} className="ln" style={{ width: `${w}%` }} />)}
         <div className="foot">
-          <div className="stamp">Lu et approuvé<small>Abidjan, le 8 décembre 2026</small></div>
+          <div className="stamp">« Lu et approuvé »<small>Fait à <b>Abidjan</b>, le 8 décembre 2026</small></div>
           <svg className="sig" viewBox="0 0 180 80" aria-hidden="true">
             <g fill="none" stroke="#1B2FB3" strokeWidth={2.4} strokeLinecap="round" strokeLinejoin="round">
               <path d="M12 58C18 22 36 14 32 50C30 66 44 38 54 44C62 49 56 62 66 58C75 54 78 36 85 41C92 46 86 60 97 55C110 49 118 28 127 43C133 53 140 58 162 38" />
               <path d="M18 70C62 64 118 63 174 57" />
             </g>
           </svg>
-          <div className="proof">Koffi Yao, signé le 08/12/2026 à 14:32. Réf. SS-2026-04813</div>
+          <div className="proof">Koffi Yao</div>
         </div>
       </div>
       <div className="done"><i><svg viewBox="0 0 24 24" fill="none" strokeWidth={3} strokeLinecap="round" strokeLinejoin="round"><path d="M5 12.5l4.5 4.5L19 7" /></svg></i>Signé en 3 minutes</div>

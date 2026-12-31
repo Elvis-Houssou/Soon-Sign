@@ -2,6 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useState } from "react";
+import { PasswordInput } from "@/components/PasswordInput";
 import { ErrorText, SubmitButton } from "@/components/ui";
 import { api, messageOf, safeNext } from "@/lib/api";
 
@@ -68,7 +69,7 @@ export function LoginForm({ suite }: { suite: string | null }) {
       </div>
       <div className="field">
         <label htmlFor="pw">Mot de passe</label>
-        <input className="input" id="pw" name="password" type="password" autoComplete="current-password" required />
+        <PasswordInput id="pw" name="password" autoComplete="current-password" required />
       </div>
       <ErrorText>{error}</ErrorText>
       <div className="links"><button type="button" className="linkbtn" onClick={() => { setForgot(true); setError(null); }}>Mot de passe oublié ?</button></div>

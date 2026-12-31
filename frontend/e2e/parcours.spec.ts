@@ -11,7 +11,7 @@ test("envoyer un document, le signer sur mobile, retrouver le document signé", 
   // Connexion
   await page.goto(`${origin()}/connexion`);
   await page.getByLabel("Email").fill(process.env.E2E_EMAIL!);
-  await page.getByLabel("Mot de passe").fill(process.env.E2E_PASSWORD!);
+  await page.getByLabel("Mot de passe", { exact: true }).fill(process.env.E2E_PASSWORD!);
   await page.getByRole("button", { name: "Se connecter" }).click();
   await page.getByRole("link", { name: "Nouveau document" }).first().click();
 

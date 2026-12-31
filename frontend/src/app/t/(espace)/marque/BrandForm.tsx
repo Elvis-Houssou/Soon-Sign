@@ -121,7 +121,7 @@ export function BrandForm({ tenant, onDraft }: { tenant: Brand; onDraft?: (b: Br
           <input type="color" aria-label="Choisir une autre couleur" value={shown.toLowerCase()} onChange={(e) => setDraft({ ...draft, color: e.target.value.toUpperCase() })} />
           <input className="input hex" aria-label="Code couleur" maxLength={7} value={draft.color} onChange={(e) => setDraft({ ...draft, color: e.target.value })} />
         </div>
-        <p className="hint">Boutons, liens et en-têtes d&apos;emails. Le violet du cachet « Lu et approuvé » et le vert « Signé » ne changent pas.</p>
+        <p className="hint">Boutons, liens et en-têtes d&apos;emails. Le bleu de la mention « Lu et approuvé » et le vert « Signé » ne changent pas.</p>
         {valid && tooLight(draft.color) && <p className="warn">Cette couleur est trop claire : le texte blanc des boutons serait difficile à lire. Choisissez une teinte plus foncée.</p>}
         <ErrorText>{errors.color ?? null}</ErrorText>
       </div>

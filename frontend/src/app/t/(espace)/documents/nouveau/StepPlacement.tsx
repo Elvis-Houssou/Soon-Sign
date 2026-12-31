@@ -5,6 +5,8 @@ import { Icon } from "@/components/Icon";
 import { PdfPage } from "@/components/PdfPage";
 import type { PDFDocumentProxy } from "@/lib/pdf";
 import { COLORS, type Draft, type Field } from "./draft";
+import { StampPreview } from "./StampPreview";
+import { A4, autoZone, fitZone, startZone, type PageSize } from "./zone";
 
 const r4 = (v: number) => Math.round(v * 1e4) / 1e4;
 
@@ -20,13 +22,7 @@ export function toField(rect: { left: number; top: number; width: number; height
   return { page: pageNo, x, y, w, h };
 }
 
-const PAGE_W = 520;
-
-/** Where the backend puts the signatures by itself: same numbers as backend/app/services/stamp.py::auto_zone. */
-const autoField = (i: number, count: number, page: number): Field => {
-  const w = (1 - 0.16 - 0.04 * (count - 1)) / count;
-  return { page, x: 0.08 + i * (w + 0.04), y: 0.79, w, h: 0.13 };
-};
+const PAGE_W = 720; // widest .paper in globals.css
 
 export function StepPlacement({ initial, onChange, pdf, pageCount, onBack, onNext }:
   { initial: Draft; onChange?: (d: Draft) => void; pdf: PDFDocumentProxy | null; pageCount: number; onBack: () => void; onNext: (d: Draft) => void }) {
@@ -35,15 +31,28 @@ export function StepPlacement({ initial, onChange, pdf, pageCount, onBack, onNex
   const [initials, setInitials] = useState(initial.initials_each_page);
   const [page, setPage] = useState(pageCount);
   const [fields, setFields] = useState<Record<string, Field>>(() => Object.fromEntries(signers.map((s, i) => [s.key,
-    initial.fields[s.key] ?? { page: pageCount, x: i % 2 ? 0.54 : 0.08, y: r4(Math.max(0, 0.8 - Math.floor(i / 2) * 0.12)), w: 0.38, h: 0.1 }])));
+    initial.fields[s.key] ?? startZone(i, pageCount, A4)])));
   const box = useRef<HTMLDivElement>(null);
 
   const manual = placement === "manual", shown = manual ? page : pageCount;
+  const [sizes, setSizes] = useState<Record<number, PageSize>>({}); // of the pages shown so far
+  useEffect(() => {
+    let on = true;
+    pdf?.getPage(shown).then((p) => {
+      const { width, height } = p.getViewport({ scale: 1 });
+      if (!on) return;
+      setSizes((cur) => ({ ...cur, [shown]: { width, height } }));
+      // a zone too small for this page would print unreadable: enlarge it here, before the user sees it
+      setFields((cur) => Object.fromEntries(Object.entries(cur).map(([k, f]) => [k, f.page === shown ? fitZone(f, { width, height }) : f])));
+    }).catch(() => undefined); // PdfPage reports an unreadable page
+    return () => { on = false; };
+  }, [pdf, shown]);
+  const size = sizes[shown] ?? A4;
   const done = (): Draft => ({ ...initial, placement, initials_each_page: initials,
     fields: manual ? Object.fromEntries(signers.map((s) => [s.key, fields[s.key]])) : {} });
   useEffect(() => { onChange?.(done()); }, [placement, initials, fields]); // eslint-disable-line react-hooks/exhaustive-deps -- kept when the user goes back
 
-  const put = (key: string, f: Field) => setFields((cur) => ({ ...cur, [key]: f }));
+  const put = (key: string, f: Field) => setFields((cur) => ({ ...cur, [key]: fitZone(f, sizes[f.page] ?? A4) }));
   const pageW = () => box.current?.getBoundingClientRect().width || PAGE_W; // narrower than PAGE_W on a phone
   const pageH = () => box.current?.getBoundingClientRect().height || PAGE_W * 1.414;
   const px = (f: Field) => ({ left: f.x * pageW(), top: f.y * pageH(), width: f.w * pageW(), height: f.h * pageH() });
@@ -55,12 +64,12 @@ export function StepPlacement({ initial, onChange, pdf, pageCount, onBack, onNex
     el.setPointerCapture?.(e.pointerId);
     e.preventDefault();
     e.stopPropagation();
-    const size = { width: pageW(), height: pageH() };
+    const shownAs = { width: pageW(), height: pageH() };
     const onMove = (m: PointerEvent) => {
       const dx = m.clientX - start.x, dy = m.clientY - start.y;
       put(key, toField(mode === "move"
         ? { left: start.left + dx, top: start.top + dy, width: start.width, height: start.height }
-        : { left: start.left, top: start.top, width: start.width + dx, height: start.height + dy }, size, page));
+        : { left: start.left, top: start.top, width: start.width + dx, height: start.height + dy }, shownAs, page));
     };
     const onUp = () => { el.removeEventListener("pointermove", onMove); el.removeEventListener("pointerup", onUp); };
     el.addEventListener("pointermove", onMove);
@@ -72,8 +81,7 @@ export function StepPlacement({ initial, onChange, pdf, pageCount, onBack, onNex
     if (!d) return;
     e.preventDefault();
     const f = fields[k];
-    const size = { width: 100, height: 100 };
-    put(k, toField({ left: f.x * 100 + d[0], top: f.y * 100 + d[1], width: f.w * 100, height: f.h * 100 }, size, f.page));
+    put(k, toField({ left: f.x * 100 + d[0], top: f.y * 100 + d[1], width: f.w * 100, height: f.h * 100 }, { width: 100, height: 100 }, f.page));
   }
 
   return (
@@ -114,13 +122,13 @@ export function StepPlacement({ initial, onChange, pdf, pageCount, onBack, onNex
               <button type="button" className="btn ghost rt" aria-label="Page suivante" disabled={page === pageCount} onClick={() => setPage(page + 1)}><Icon name="chevron" size={16} /></button>
             </div>
           )}
-          <div ref={box} className="paper">
+          <div ref={box} className="paper" style={{ "--ratio": size.height / size.width } as React.CSSProperties}>
             <PdfPage pdf={pdf} page={shown} width={PAGE_W} label={`Page ${shown} sur ${pageCount}`} />
             {signers.map((s, i) => {
-              const f = manual ? fields[s.key] : autoField(i, signers.length, pageCount);
+              const f = manual ? fields[s.key] : autoZone(i, signers.length, pageCount, size);
               if (f.page !== shown) return null;
               const style = { "--c": COLORS[i % COLORS.length], left: `${f.x * 100}%`, top: `${f.y * 100}%`, width: `${f.w * 100}%`, height: `${f.h * 100}%` } as React.CSSProperties;
-              const text = <>{initial.mode === "receipt" ? "Reçu" : "Lu et approuvé"}<br />{s.full_name}</>;
+              const text = <StampPreview name={s.full_name} receipt={initial.mode === "receipt"} />;
               return manual ? (
                 <div key={s.key} role="button" tabIndex={0} className="slot free" aria-label={`Zone de signature de ${s.full_name}, flèches pour déplacer`} style={style}
                   onPointerDown={(e) => drag(e, s.key, "move")} onKeyDown={(e) => key(e, s.key)}>

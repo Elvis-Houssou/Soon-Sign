@@ -22,7 +22,7 @@ from app.config import Settings
 from app.models import Document, DocumentVersion, Event, Signer, Tenant
 from app.services.certificate import certificate_pdf, mask_email
 from app.services.seal import seal
-from app.services.stamp import Zone, auto_zone, initial_all_pages, stamp
+from app.services.stamp import Zone, auto_zone, initial_all_pages, last_page_size, stamp
 from app.storage import Storage, version_key
 
 log = logging.getLogger(__name__)
@@ -205,7 +205,7 @@ async def sign(session: AsyncSession, signer: Signer, payload: SignIn, ip: str |
     if doc.placement == "manual" and signer.field_page is not None:
         zone = Zone(signer.field_page, signer.field_x, signer.field_y, signer.field_w, signer.field_h)
     else:
-        zone = auto_zone(index, len(signers))
+        zone = None
     base = await latest_version(session, doc.id)
     read = len(set(signer.pages_viewed))
     if doc.mode == "read_required" and read < base.page_count:
@@ -218,8 +218,8 @@ async def sign(session: AsyncSession, signer: Signer, payload: SignIn, ip: str |
         pdf = storage.get(base.storage_key)
         if doc.initials_each_page:
             pdf = initial_all_pages(pdf, initials(full_name), slot=index)
-        return stamp(pdf, zone, signature_png=png, typed_name=typed, full_name=full_name, place=place,
-                     signed_at=now, ref=doc.ref, receipt=doc.mode == "receipt")
+        return stamp(pdf, zone or auto_zone(index, len(signers), *last_page_size(pdf)), signature_png=png, typed_name=typed, full_name=full_name, place=place,
+                     signed_at=now, receipt=doc.mode == "receipt")
 
     pdf = await run_in_threadpool(render)
     key = version_key(doc.tenant_id, doc.id, seq, "signed")

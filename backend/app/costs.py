@@ -35,7 +35,7 @@ SERVICES = {
     "hetzner": Service("Hetzner", HOST, "Le serveur où tourne l'application",
                        "CX33 à 8,99 € et sa sauvegarde, estimée à 1,80 €, hors taxes", True),
     "neon": Service("Neon", HOST, "La base de données", "0,106 $ de l'heure, base toujours active au plus petit réglage", True),
-    "domain": Service("Nom de domaine", HOST, "L'adresse soonsign.ci", "Ordre de grandeur, à vérifier chez le registraire"),
+    "domain": Service("Nom de domaine", HOST, "L'adresse soonsign.com", "Ordre de grandeur, à vérifier chez le registraire"),
     "cloudflare": Service("Cloudflare", DOCS, "Protection du site et stockage des documents",
                           "0,0185 $ par Go, 10 Go gratuits", True, "storage", "Go"),
     "amazon": Service("Amazon", DOCS, "La copie de sauvegarde des documents", "Prix de Paris à vérifier", False, "storage", "Go"),

@@ -116,7 +116,7 @@ async def test_signing_page_exposes_logo_url_after_upload(sent_doc, app, make_us
     async with console_session() as s:
         tenant = (await s.execute(select(Tenant).where(Tenant.slug == "lesmetis"))).scalar_one()
     await make_user(tenant, "chef@lesmetis.ci", "motdepasse-test", role="admin")
-    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="https://lesmetis.soonsign.ci") as c:
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="https://lesmetis.soonsign.com") as c:
         assert (await c.get(f"/api/sign/{token}")).json()["tenant"]["logo_url"] is None
         assert (await c.post("/api/auth/login", json={"email": "chef@lesmetis.ci", "password": "motdepasse-test"})
                 ).status_code == 204

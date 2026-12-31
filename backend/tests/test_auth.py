@@ -74,7 +74,7 @@ async def test_invite_email_and_login(admin_login, outbox):
     r = await c.post("/api/team/invite", json={"email": "koffi@x.ci", "full_name": "Koffi Yao", "role": "member"})
     assert r.status_code == 201
     msg = outbox[-1]
-    assert msg.to == "koffi@x.ci" and f"https://lesmetis.soonsign.ci/invitation/{msg.link_token}" in msg.html
+    assert msg.to == "koffi@x.ci" and f"https://lesmetis.soonsign.com/invitation/{msg.link_token}" in msg.html
     await c.post("/api/auth/set-password", json={"token": msg.link_token, "password": "un-bon-mdp-1"})
     r = await c.post("/api/auth/login", json={"email": "koffi@x.ci", "password": "un-bon-mdp-1"})
     assert r.status_code == 204
@@ -136,7 +136,7 @@ async def test_forgot_password(tenant_client, make_user, outbox, frozen_time):
     assert outbox == []
     assert (await c.post("/api/auth/forgot", json={"email": "a@x.ci"})).status_code == 204
     msg = outbox[-1]
-    assert f"https://lesmetis.soonsign.ci/reinitialiser/{msg.link_token}" in msg.html
+    assert f"https://lesmetis.soonsign.com/reinitialiser/{msg.link_token}" in msg.html
     r = await c.post("/api/auth/set-password", json={"token": msg.link_token, "password": "nouveau-mdp-1"})
     assert r.status_code == 204
     r = await c.post("/api/auth/login", json={"email": "a@x.ci", "password": "nouveau-mdp-1"})
@@ -304,5 +304,5 @@ async def test_resend_from_header_quotes_app_name(monkeypatch):
         return httpx.Response(200, request=httpx.Request("POST", url))
 
     monkeypatch.setattr(httpx.AsyncClient, "post", post)
-    await ResendMailer("cle", "soonsign.ci").send("a@x.ci", "s", "<p>h</p>", Tenant(app_name="Kone, Fils & Cie (S.A.)"))
-    assert getaddresses([sent["from"]]) == [("Kone, Fils & Cie (S.A.)", "noreply@soonsign.ci")]
+    await ResendMailer("cle", "soonsign.com").send("a@x.ci", "s", "<p>h</p>", Tenant(app_name="Kone, Fils & Cie (S.A.)"))
+    assert getaddresses([sent["from"]]) == [("Kone, Fils & Cie (S.A.)", "noreply@soonsign.com")]

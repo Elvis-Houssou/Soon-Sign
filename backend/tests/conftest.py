@@ -176,11 +176,11 @@ def outbox(app):
 
 @pytest.fixture
 async def tenant_client(app, make_tenant):
-    """tenant_client(slug, **tenant_overrides): https client on slug.soonsign.ci (https so the Secure cookie is sent back)."""
+    """tenant_client(slug, **tenant_overrides): https client on slug.soonsign.com (https so the Secure cookie is sent back)."""
     clients = []
 
     async def make(slug: str, **overrides) -> httpx.AsyncClient:
-        c = httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url=f"https://{slug}.soonsign.ci")
+        c = httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url=f"https://{slug}.soonsign.com")
         c.tenant = await make_tenant(slug, **overrides)
         clients.append(c)
         return c
@@ -258,7 +258,7 @@ def versions_of(console_session):
 def storage(app, tmp_path):
     from app.storage import LocalStorage, get_storage
 
-    s = LocalStorage(tmp_path, "secret")
+    s = LocalStorage(tmp_path)
     app.dependency_overrides[get_storage] = lambda: s
     return s
 
@@ -299,7 +299,7 @@ async def public_client(app):
     clients = []
 
     async def make(slug: str) -> httpx.AsyncClient:
-        c = httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url=f"https://{slug}.soonsign.ci")
+        c = httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url=f"https://{slug}.soonsign.com")
         clients.append(c)
         return c
 
@@ -338,8 +338,8 @@ def completed_doc(draft_doc, public_client):
 
 @pytest.fixture
 async def console_host_client(app, database):
-    """Anonymous https client on console.soonsign.ci (https so the Secure ss_console cookie is sent back)."""
-    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="https://console.soonsign.ci") as c:
+    """Anonymous https client on console.soonsign.com (https so the Secure ss_console cookie is sent back)."""
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="https://console.soonsign.com") as c:
         yield c
 
 

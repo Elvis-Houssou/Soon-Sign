@@ -11,7 +11,7 @@ BODY = {"company": "Koné & Fils", "full_name": "Awa Koné", "email": "Awa@Kone.
 
 @pytest.fixture
 async def site(app, database):
-    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="https://soonsign.ci") as c:
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="https://soonsign.com") as c:
         yield c
 
 
@@ -25,14 +25,14 @@ async def test_opens_a_space_and_lets_in(site, app, outbox, console_session):
     assert r.status_code == 202 and r.json() == {"email": "awa@kone.ci"}
     [t] = await _tenants(console_session)
     assert (t.slug, t.app_name, t.plan, t.status, t.contact_phone) == ("kone-fils", "Koné & Fils Sign", "starter", "trial", "07 01 02 03 04")
-    assert t.trial_ends_at and outbox[-1].to == "awa@kone.ci" and "kone-fils.soonsign.ci/invitation/" in outbox[-1].html
-    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="https://kone-fils.soonsign.ci") as c:
+    assert t.trial_ends_at and outbox[-1].to == "awa@kone.ci" and "kone-fils.soonsign.com/invitation/" in outbox[-1].html
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="https://kone-fils.soonsign.com") as c:
         assert (await c.post("/api/auth/set-password", json={"token": outbox[-1].link_token, "password": "motdepasse-awa"})).status_code == 204
         assert (await c.post("/api/auth/login", json={"email": "awa@kone.ci", "password": "motdepasse-awa"})).status_code == 204
     # the same person again: no second space, same answer, a link to the one they have
     r = await site.post("/api/trial", json=BODY)
     assert r.status_code == 202 and r.json() == {"email": "awa@kone.ci"} and len(await _tenants(console_session)) == 1
-    assert "déjà" in outbox[-1].subject and 'href="https://kone-fils.soonsign.ci/connexion"' in outbox[-1].html
+    assert "déjà" in outbox[-1].subject and 'href="https://kone-fils.soonsign.com/connexion"' in outbox[-1].html
 
 
 async def test_lost_email_gets_a_new_link(site, outbox, console_session):
@@ -66,4 +66,4 @@ async def test_refused(site, outbox, over):
 
 async def test_only_on_the_site(client, tenant_client):
     assert (await (await tenant_client("lesmetis")).post("/api/trial", json=BODY)).status_code == 404
-    assert (await client.post("/api/trial", json=BODY, headers={"Host": "console.soonsign.ci"})).status_code == 404
+    assert (await client.post("/api/trial", json=BODY, headers={"Host": "console.soonsign.com"})).status_code == 404

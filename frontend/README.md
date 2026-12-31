@@ -4,9 +4,9 @@ Next.js 16 (App Router), React 19, TypeScript. Un seul serveur sert trois sites,
 
 | Hôte (développement) | Hôte (production) | Contenu |
 |---|---|---|
-| `localhost:3000` | `soonsign.ci` | Page d'accueil |
-| `{slug}.localhost:3000` | `{slug}.soonsign.ci` | Espace d'une entreprise : connexion, tableau de bord, documents, coffre-fort, équipe, marque, page de signature `/s/{jeton}` |
-| `console.localhost:3000` | `console.soonsign.ci` | Console Soon : entreprises clientes |
+| `localhost:3000` | `soonsign.com` | Page d'accueil |
+| `{slug}.localhost:3000` | `{slug}.soonsign.com` | Espace d'une entreprise : connexion, tableau de bord, documents, coffre-fort, équipe, marque, page de signature `/s/{jeton}` |
+| `console.localhost:3000` | `console.soonsign.com` | Console Soon : entreprises clientes |
 
 Les navigateurs résolvent `*.localhost` vers la machine locale : aucune modification du fichier hosts n'est nécessaire.
 
@@ -22,7 +22,7 @@ Copiez `.env.example` vers `.env.local` :
 | Variable | Rôle |
 |---|---|
 | `SS_API_URL` | Adresse de l'API FastAPI, côté serveur uniquement (défaut `http://127.0.0.1:8000`) |
-| `SS_PLATFORM_DOMAIN` | Domaine de la plateforme (défaut `soonsign.ci`) ; sert à reconnaître les hôtes |
+| `SS_PLATFORM_DOMAIN` | Domaine de la plateforme (défaut `soonsign.com`) ; sert à reconnaître les hôtes |
 | `NEXT_PUBLIC_CONTACT_EMAIL` | Adresse du bouton « Demander une démo » de la page d'accueil ; le bouton est masqué si elle est vide |
 
 ## Lancer en développement

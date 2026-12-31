@@ -32,7 +32,7 @@ async def test_send_sequential_notifies_first_only(member_login, draft_doc, outb
     r = await c.post(f"/api/documents/{d}/send", json=send_body(["a@x.ci", "b@x.ci"], sequential=True))
     assert r.json()["status"] == "sent"
     assert [m.to for m in outbox] == ["a@x.ci"]
-    assert r.json()["signers"][0]["sign_url"].startswith("https://lesmetis.soonsign.ci/s/")
+    assert r.json()["signers"][0]["sign_url"].startswith("https://lesmetis.soonsign.com/s/")
 
 
 async def test_send_parallel_notifies_all(member_login, draft_doc, outbox):
@@ -71,7 +71,7 @@ async def test_send_persists_signers_version_and_event(member_login, draft_doc, 
     # Deterministic links: signer 2 already has the URL Task 9/10 will email when their turn comes.
     for api, row in zip(r.json()["signers"], (s1, s2)):
         token = signer_link_token(row.id, c.app_settings)
-        assert api["sign_url"] == f"https://lesmetis.soonsign.ci/s/{token}" and row.token_hash == hash_token(token)
+        assert api["sign_url"] == f"https://lesmetis.soonsign.com/s/{token}" and row.token_hash == hash_token(token)
     assert (s1.field_page, s1.field_x, s1.field_w) == (4, 0.55, 0.36)
     # The plain token is only in the response and the email; the database keeps its hash.
     [mail] = outbox
@@ -236,7 +236,7 @@ async def test_link_signer_without_email_gets_no_mail(member_login, draft_doc, o
     c = await member_login("lesmetis"); d = await draft_doc(c)
     r = await c.post(f"/api/documents/{d}/send", json=send_body([], signers=[_link_signer()], sequential=False))
     assert r.status_code == 200, r.text
-    assert r.json()["signers"][0]["sign_url"].startswith("https://lesmetis.soonsign.ci/s/")
+    assert r.json()["signers"][0]["sign_url"].startswith("https://lesmetis.soonsign.com/s/")
     assert outbox == []
     [s] = await signers_of(console_session, d)
     assert (s.channel, s.email, s.phone, s.status) == ("link", None, "+225 07 01 02 03 04", "notified")
@@ -308,5 +308,5 @@ def test_link_origin_for_local_testing():
     from app.models import Tenant
     from app.routers.auth import _link
     t = Tenant(slug="emetis")
-    assert _link(Settings(), t, "s", "tok") == "https://emetis.soonsign.ci/s/tok"
+    assert _link(Settings(), t, "s", "tok") == "https://emetis.soonsign.com/s/tok"
     assert _link(Settings(link_origin="http://{slug}.localhost:3000"), t, "s", "tok") == "http://emetis.localhost:3000/s/tok"

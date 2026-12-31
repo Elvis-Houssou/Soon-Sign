@@ -1,0 +1,53 @@
+# Production, on one server. No port is published: visitors only come through the Cloudflare tunnel.
+name: soonsign
+
+x-common: &common
+  restart: unless-stopped
+  logging: { driver: json-file, options: { max-size: 10m, max-file: "5" } }
+
+services:
+  tunnel:
+    <<: *common
+    image: cloudflare/cloudflared:latest
+    command: tunnel --no-autoupdate run
+    env_file: secrets/tunnel.env
+    depends_on: [caddy]
+
+  caddy:
+    <<: *common
+    image: caddy:2-alpine
+    environment:
+      DOMAIN: ${DOMAIN}
+      SITE_OPEN: ${SITE_OPEN:-no}
+    volumes: ["./Caddyfile:/etc/caddy/Caddyfile:ro"]
+    depends_on: [api, web]
+
+  api:
+    <<: *common
+    build: ../backend
+    image: soonsign-api
+    env_file: secrets/api.env
+    volumes: ["./secrets/seal.p12:/run/seal.p12:ro"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8000/api/health', timeout=3)"]
+      interval: 30s
+      start_period: 20s
+
+  web:
+    <<: *common
+    build:
+      context: ../frontend
+      args:
+        SS_PLATFORM_DOMAIN: ${DOMAIN}
+        NEXT_PUBLIC_CONTACT_EMAIL: ${CONTACT_EMAIL}
+    image: soonsign-web
+    environment:
+      SS_API_URL: http://api:8000
+      SS_PLATFORM_DOMAIN: ${DOMAIN}
+
+  # Run by deploy.sh only. The database owner's password never enters the running application.
+  migrate:
+    image: soonsign-api
+    profiles: [tools]
+    command: alembic upgrade head
+    env_file: secrets/owner.env

@@ -15,8 +15,8 @@ const tenant = { app_name: "Les Métis Sign", color: "#0F6B4F", mono: "LM", logo
 
 beforeEach(() => { api.mockReset(); toast.mockReset(); refresh.mockReset(); answer(async () => ({ ...tenant })); });
 
-const mail = { available: true, email: "contact@emetis.com", sending: "active", staff: false, platform_email: "noreply@soonsign.ci", records: [] };
-const dom = { available: true, open: true, domain: null, status: "none", platform_host: "emetis.soonsign.ci", suggestion: "signe.emetis.com", record: null };
+const mail = { available: true, email: "contact@emetis.com", sending: "active", staff: false, platform_email: "noreply@soonsign.com", records: [] };
+const dom = { available: true, open: true, domain: null, status: "none", platform_host: "emetis.soonsign.com", suggestion: "signe.emetis.com", record: null };
 /** The page also reads the email and address settings; the tests only choose the other answers. */
 function answer(brand: () => Promise<unknown>) {
   api.mockImplementation((path: string) => path === "/api/branding/email" ? Promise.resolve(mail) : path === "/api/branding/domain" ? Promise.resolve(dom) : brand());
@@ -40,7 +40,7 @@ describe("marque", () => {
     render(<BrandPage tenant={tenant} />);
     const preview = within(screen.getByLabelText("Aperçu en direct"));
     expect(await preview.findByText("contact@emetis.com")).toBeInTheDocument();
-    expect(preview.getByText("emetis.soonsign.ci")).toBeInTheDocument();
+    expect(preview.getByText("emetis.soonsign.com")).toBeInTheDocument();
   });
 
   it("aperçu en direct, puis seuls les champs modifiés sont envoyés", async () => {

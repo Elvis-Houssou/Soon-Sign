@@ -10,7 +10,7 @@ vi.mock("@/lib/api", async (orig) => ({ ...(await orig<typeof import("@/lib/api"
 const toast = vi.fn();
 vi.mock("@/components/ui", async (orig) => ({ ...(await orig<typeof import("@/components/ui")>()), toast: (m: string) => toast(m) }));
 
-const st = (o: Partial<OrgEmailState> = {}): OrgEmailState => ({ available: true, email: null, sending: "none", staff: false, platform_email: "noreply@soonsign.ci", records: [], ...o });
+const st = (o: Partial<OrgEmailState> = {}): OrgEmailState => ({ available: true, email: null, sending: "none", staff: false, platform_email: "noreply@soonsign.com", records: [], ...o });
 const records = [{ type: "MX", name: "send", value: "feedback.exemple", priority: 10, status: "pending" }];
 const own = { email: "contact@cabinet-kone.ci" };
 

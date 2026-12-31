@@ -1,5 +1,7 @@
+import type { Metadata } from "next";
 import { Icon } from "@/components/Icon";
 import { SoonSymbol } from "@/components/Logo";
+import { SITE_URL } from "@/lib/site";
 import { HeroDemo } from "./HeroDemo";
 import { PLANS } from "./plans";
 import { SiteMotion } from "./SiteMotion";
@@ -15,10 +17,25 @@ const PROOFS = ["Identité confirmée par un code envoyé au signataire", "Date,
   "Pages réellement lues, ou choix de signer sans lire", "Document scellé : la moindre modification est détectée",
   "Toutes les versions conservées, de l'original au document final"];
 
+export const metadata: Metadata = { alternates: { canonical: "/" } };
+
+/** What search engines read: who we are, and the prices shown on the page. */
+const JSON_LD = {
+  "@context": "https://schema.org",
+  "@graph": [
+    { "@type": "Organization", "@id": `${SITE_URL}/#organisation`, name: "Soon Sign", url: SITE_URL, logo: `${SITE_URL}/site/icon.png`,
+      address: { "@type": "PostalAddress", addressLocality: "Abidjan", addressCountry: "CI" } },
+    { "@type": "WebSite", name: "Soon Sign", url: SITE_URL, inLanguage: "fr", publisher: { "@id": `${SITE_URL}/#organisation` } },
+    { "@type": "SoftwareApplication", name: "Soon Sign", url: SITE_URL, applicationCategory: "BusinessApplication", operatingSystem: "Web",
+      offers: PLANS.filter((p) => p.per).map((p) => ({ "@type": "Offer", name: p.name, price: p.price.replace(/\D/g, ""), priceCurrency: "XOF" })) },
+  ],
+};
+
 export default function Site() {
   const contact = process.env.NEXT_PUBLIC_CONTACT_EMAIL;
   return (
     <div className="site">
+      <script type="application/ld+json">{JSON.stringify(JSON_LD)}</script>
       <SiteMotion />
       <noscript><style>{".site *{visibility:visible!important}"}</style></noscript>
       <div className="nav-bar">
@@ -31,7 +48,7 @@ export default function Site() {
         <section className="hero">
           <div>
             <h1>Faites signer vos documents, même depuis un téléphone.</h1>
-            <p className="lead">Scannez, envoyez par email ou WhatsApp, recevez le document signé avec « Lu et approuvé » et une preuve solide. Aux couleurs de votre entreprise.</p>
+            <p className="lead">La signature électronique des entreprises en Côte d&apos;Ivoire. Scannez, envoyez par email ou WhatsApp, recevez le document signé avec « Lu et approuvé » et une preuve solide. Aux couleurs de votre entreprise.</p>
             <div className="cta"><a className="btn lg" href="/essai">Commencer l&apos;essai</a><a className="btn lg ghost" href="#comment">Voir comment ça marche</a></div>
           </div>
           <HeroDemo />

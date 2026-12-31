@@ -15,7 +15,7 @@ BODY = {"name": "Assur'Lagune", "slug": "assur-lagune", "color": "#0E7490", "pla
 async def test_create_tenant_invites_admin(console_client, outbox, console_session, frozen_time):
     r = await console_client.post("/api/console/tenants", json=BODY)
     assert r.status_code == 201 and r.json()["app_name"] == "Assur'Lagune Sign"
-    assert outbox[-1].to == "dg@assur.ci" and "assur-lagune.soonsign.ci/invitation/" in outbox[-1].html
+    assert outbox[-1].to == "dg@assur.ci" and "assur-lagune.soonsign.com/invitation/" in outbox[-1].html
     async with console_session() as s:
         t = (await s.execute(select(Tenant).where(Tenant.slug == "assur-lagune"))).scalar_one()
         admin = (await s.execute(select(User).where(User.tenant_id == t.id))).scalar_one()
@@ -26,7 +26,7 @@ async def test_create_tenant_invites_admin(console_client, outbox, console_sessi
 
 async def test_invited_admin_can_set_password_and_login(console_client, outbox, app):
     await console_client.post("/api/console/tenants", json=BODY)
-    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="https://assur-lagune.soonsign.ci") as c:
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="https://assur-lagune.soonsign.com") as c:
         r = await c.post("/api/auth/set-password", json={"token": outbox[-1].link_token, "password": "motdepasse-dg"})
         assert r.status_code == 204, r.text
         r = await c.post("/api/auth/login", json={"email": "dg@assur.ci", "password": "motdepasse-dg"})
@@ -81,7 +81,7 @@ async def test_resend_invite_and_fix_admin_email(console_client, outbox, app, co
     assert r.status_code == 422
     r = await console_client.post(f"/api/console/tenants/{tid}/resend-invite", json={"email": " DG@Assur-Lagune.ci "})
     assert r.status_code == 200 and outbox[-1].to == "dg@assur-lagune.ci"
-    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="https://assur-lagune.soonsign.ci") as c:
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="https://assur-lagune.soonsign.com") as c:
         r = await c.post("/api/auth/set-password", json={"token": first, "password": "motdepasse-dg"})
         assert r.status_code == 400  # the previous link no longer works
         r = await c.post("/api/auth/set-password", json={"token": outbox[-1].link_token, "password": "motdepasse-dg"})
@@ -153,7 +153,7 @@ async def test_console_on_localhost_in_dev(client, console_session):
 
 async def test_console_slug_is_never_a_tenant(client, make_tenant):
     await make_tenant("console")
-    r = await client.get("/api/tenant", headers={"Host": "console.soonsign.ci"})
+    r = await client.get("/api/tenant", headers={"Host": "console.soonsign.com"})
     assert r.status_code == 404
 
 
@@ -164,13 +164,13 @@ async def test_console_requires_login(console_host_client):
 
 async def test_tenant_admin_cookie_not_valid_on_console(admin_login, console_host_client):
     c = await admin_login("lesmetis")
-    console_host_client.cookies.set("ss_console", c.cookies["ss_session"], domain="console.soonsign.ci")
+    console_host_client.cookies.set("ss_console", c.cookies["ss_session"], domain="console.soonsign.com")
     assert (await console_host_client.get("/api/console/tenants")).status_code == 401
 
 
 async def test_console_cookie_not_valid_on_tenant(console_client, tenant_client):
     c = await tenant_client("lesmetis")
-    c.cookies.set("ss_session", console_client.cookies["ss_console"], domain="lesmetis.soonsign.ci")
+    c.cookies.set("ss_session", console_client.cookies["ss_console"], domain="lesmetis.soonsign.com")
     assert (await c.get("/api/auth/me")).status_code == 401
 
 

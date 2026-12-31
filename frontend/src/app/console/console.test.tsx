@@ -58,7 +58,7 @@ describe("slugify", () => {
 
 describe("console Soon", () => {
   it("vue d'ensemble : ce qui est reçu, attendu, et qui relancer", async () => {
-    render(<Console domain="soonsign.ci" />);
+    render(<Console domain="soonsign.com" />);
     const stat = async (label: RegExp) => (await screen.findByText(label)).parentElement;
     expect(await stat(/reçus ce mois-ci/)).toHaveTextContent(/150\s000 FCFA/);
     expect(await stat(/attendus par mois/)).toHaveTextContent(/75\s000 FCFA/);
@@ -68,7 +68,7 @@ describe("console Soon", () => {
   });
 
   it("vue d'ensemble : dépenses, bénéfice et factures oubliées", async () => {
-    render(<Console domain="soonsign.ci" />);
+    render(<Console domain="soonsign.com" />);
     expect((await screen.findByText(/de dépenses ce mois-ci, en partie estimées/)).parentElement).toHaveTextContent(/13\s600 FCFA/);
     expect(screen.getByText(/de bénéfice ce mois-ci/).closest("div")).toHaveTextContent(/46\s400 FCFA/);
     expect(screen.getByText(/1 facture de .* à saisir/)).toHaveAttribute("href", "#depenses");
@@ -77,7 +77,7 @@ describe("console Soon", () => {
 
   it("dépenses : facture, tarif et mois précédent", async () => {
     location.hash = "#depenses";
-    render(<Console domain="soonsign.ci" />);
+    render(<Console domain="soonsign.com" />);
     expect(await screen.findByText("confirmés par une facture")).toBeInTheDocument();
     expect(row("Hetzner").getByText("Facture")).toBeInTheDocument();
     expect(row("Resend").getByText("Estimation")).toBeInTheDocument();
@@ -100,7 +100,7 @@ describe("console Soon", () => {
 
   it("rentabilité : par offre, par entreprise, avec le détail", async () => {
     location.hash = "#rentabilite";
-    render(<Console domain="soonsign.ci" />);
+    render(<Console domain="soonsign.com" />);
     await screen.findByRole("region", { name: "Par offre" });
     const client = within(screen.getByRole("region", { name: "Par entreprise" })).getAllByRole("row");
     expect(client[1]).toHaveTextContent(/Les Métis.*Plus que son offre.*Rentable/);
@@ -121,9 +121,9 @@ describe("console Soon", () => {
 
   it("tableau des entreprises, filtré par paiement", async () => {
     location.hash = "#entreprises";
-    render(<Console domain="soonsign.ci" />);
+    render(<Console domain="soonsign.com" />);
     await screen.findByText("Les Métis");
-    expect(row("Les Métis").getByText("lesmetis.soonsign.ci")).toBeInTheDocument();
+    expect(row("Les Métis").getByText("lesmetis.soonsign.com")).toBeInTheDocument();
     expect(row("Les Métis").getByText("En retard")).toBeInTheDocument();
     expect(row("Clinique Les Palmiers").getByText("Essai")).toBeInTheDocument();
     expect(row("Transit Bassam").getByText("Suspendu")).toBeInTheDocument();
@@ -132,7 +132,7 @@ describe("console Soon", () => {
   });
 
   it("enregistrer un paiement : le montant suit la durée ; seul le dernier se supprime", async () => {
-    render(<Console domain="soonsign.ci" />);
+    render(<Console domain="soonsign.com" />);
     await userEvent.click(await screen.findByRole("button", { name: "Ouvrir Les Métis" }));
     const dlg = within(screen.getByRole("dialog"));
     expect(dlg.getByLabelText("Montant reçu (FCFA)")).toHaveValue(75000);
@@ -148,7 +148,7 @@ describe("console Soon", () => {
   });
 
   it("nouvelle entreprise : adresse déduite du nom, erreur puis succès", async () => {
-    render(<Console domain="soonsign.ci" />);
+    render(<Console domain="soonsign.com" />);
     await userEvent.click(await screen.findByRole("button", { name: "Nouvelle entreprise" }));
     const dlg = within(screen.getByRole("dialog"));
     await userEvent.type(dlg.getByLabelText("Nom de l'entreprise"), "Les Métis & Fils");
@@ -170,7 +170,7 @@ describe("console Soon", () => {
 
   it("gérer : suspendre, offre, prix, gratuit, conservation, invitation", async () => {
     location.hash = "#entreprises";
-    render(<Console domain="soonsign.ci" />);
+    render(<Console domain="soonsign.com" />);
     await screen.findByText("Les Métis");
     await userEvent.click(row("Les Métis").getByRole("button", { name: "Gérer Les Métis" }));
     let dlg = within(screen.getByRole("dialog"));
@@ -203,7 +203,7 @@ describe("console Soon", () => {
 
   it("réactiver un espace suspendu", async () => {
     location.hash = "#entreprises";
-    render(<Console domain="soonsign.ci" />);
+    render(<Console domain="soonsign.com" />);
     await screen.findByText("Transit Bassam");
     await userEvent.click(row("Transit Bassam").getByRole("button", { name: "Gérer Transit Bassam" }));
     await userEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Réactiver" }));

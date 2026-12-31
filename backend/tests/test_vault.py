@@ -235,16 +235,14 @@ def test_csv_cell_escaping():
         "'+225 Koffi", "'-x", "'@a", "'\tb", "'\rc", "Awa", ""]
 
 
-async def test_download_redirects_with_french_filename(admin_login, login_as, completed_doc, versions_of):
+async def test_download_with_french_filename(admin_login, login_as, completed_doc, versions_of):
     a = await admin_login("lesmetis"); d = await completed_doc(a, title='Contrat: "lot" 3/4')
     vs = {v.kind: v.id for v in await versions_of(d)}
     expected = {"original": 'Contrat lot 34.pdf', "final": "Contrat lot 34 - signé.pdf",
                 "certificate": "Certificat de preuve - Contrat lot 34.pdf"}
     for kind, name in expected.items():
-        r = await a.get(f"/api/versions/{vs[kind]}/download")
-        assert r.status_code == 302
-        f = await a.get(r.headers["location"])
-        assert f.status_code == 200 and unquote(f.headers["content-disposition"]).endswith(name)
+        f = await a.get(f"/api/versions/{vs[kind]}/download")
+        assert f.status_code == 200 and f.content.startswith(b"%PDF") and unquote(f.headers["content-disposition"]).endswith(name)
     m = await login_as(a)
     assert (await m.get(f"/api/versions/{vs['final']}/download")).status_code == 404
     assert (await a.get(f"/api/versions/{uuid.uuid4()}/download")).status_code == 404

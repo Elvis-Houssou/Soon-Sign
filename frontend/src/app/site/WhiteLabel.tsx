@@ -4,9 +4,9 @@ import { useState } from "react";
 import { Logo } from "@/components/Logo";
 
 const EXAMPLES = [
-  { short: "Les Métis", app_name: "Les Métis Sign", color: "#0F6B4F", mono: "LM", url: "lesmetis.soonsign.ci" },
+  { short: "Les Métis", app_name: "Les Métis Sign", color: "#0F6B4F", mono: "LM", url: "lesmetis.soonsign.com" },
   { short: "Koné & Associés", app_name: "Koné & Associés Sign", color: "#8C1D3A", mono: "KA", url: "sign.cabinet-kone.ci" },
-  { short: "Soon Sign", app_name: "Soon Sign", color: "#1B2FB3", mono: "S", url: "app.soonsign.ci" },
+  { short: "Soon Sign", app_name: "Soon Sign", color: "#1B2FB3", mono: "S", url: "app.soonsign.com" },
 ];
 
 export function WhiteLabel() {

@@ -1,19 +1,12 @@
-import base64
 import hashlib
-import hmac
-import json
 import os
 import tempfile
 import uuid
-from datetime import timedelta
 from pathlib import Path, PurePosixPath
 from typing import Protocol
-from urllib.parse import quote
 
-from fastapi import APIRouter, Depends, HTTPException, Request
-from fastapi.responses import Response
+from fastapi import Request
 
-from app import clock
 from app.config import Settings
 
 
@@ -25,7 +18,6 @@ def version_key(tenant_id: uuid.UUID, document_id: uuid.UUID, seq: int, kind: st
 class Storage(Protocol):
     def put(self, key: str, data: bytes, content_type: str) -> str: ...
     def get(self, key: str) -> bytes: ...
-    def url(self, key: str, filename: str, ttl_s: int = 300) -> str: ...
     def exists(self, key: str) -> bool: ...
     def delete(self, key: str) -> None: ...
 
@@ -38,21 +30,9 @@ def check_key(key: str) -> str:
     return key
 
 
-def _b64(b: bytes) -> str:
-    return base64.urlsafe_b64encode(b).decode().rstrip("=")
-
-
-def _unb64(s: str) -> bytes:
-    return base64.urlsafe_b64decode(s + "=" * (-len(s) % 4))
-
-
-def _sign(secret: str, payload: str) -> str:
-    return _b64(hmac.new(secret.encode(), payload.encode(), hashlib.sha256).digest())
-
-
 class LocalStorage:
-    def __init__(self, root: Path, secret: str):
-        self.root, self.secret = Path(root), secret
+    def __init__(self, root: Path):
+        self.root = Path(root)
 
     def _path(self, key: str) -> Path:
         return self.root / PurePosixPath(check_key(key))
@@ -78,27 +58,28 @@ class LocalStorage:
     def delete(self, key: str) -> None:
         self._path(key).unlink(missing_ok=True)
 
-    def url(self, key: str, filename: str, ttl_s: int = 300) -> str:
-        exp = int((clock.now() + timedelta(seconds=ttl_s)).timestamp())
-        payload = _b64(json.dumps({"k": check_key(key), "f": filename, "e": exp}).encode())
-        return f"/api/files/{payload}.{_sign(self.secret, payload)}"
-
 
 class S3Storage:
     def __init__(self, endpoint_url: str, bucket: str, access_key_id: str, secret_access_key: str):
         import boto3
+        from botocore.config import Config
 
         self.bucket = bucket
+        # R2: region "auto", and none of the checksums boto3 adds by default
         self.client = boto3.client("s3", endpoint_url=endpoint_url, aws_access_key_id=access_key_id,
-                                   aws_secret_access_key=secret_access_key)
+                                   aws_secret_access_key=secret_access_key, region_name="auto",
+                                   config=Config(request_checksum_calculation="when_required",
+                                                 response_checksum_validation="when_required"))
 
     def put(self, key: str, data: bytes, content_type: str) -> str:
-        check_key(key)
-        # shortcut: race between head and put; use put_object(IfNoneMatch="*") once the target (R2) supports it
-        if self.exists(key):
-            raise FileExistsError(key)
-        self.client.put_object(Bucket=self.bucket, Key=key, Body=data, ContentType=content_type,
-                               ServerSideEncryption="AES256")
+        from botocore.exceptions import ClientError
+
+        try:  # IfNoneMatch: a kept file is never overwritten. R2 encrypts everything by itself and refuses the SSE header.
+            self.client.put_object(Bucket=self.bucket, Key=check_key(key), Body=data, ContentType=content_type, IfNoneMatch="*")
+        except ClientError as e:
+            if e.response["Error"]["Code"] == "PreconditionFailed":
+                raise FileExistsError(key)
+            raise
         return hashlib.sha256(data).hexdigest()
 
     def get(self, key: str) -> bytes:
@@ -118,12 +99,6 @@ class S3Storage:
     def delete(self, key: str) -> None:
         self.client.delete_object(Bucket=self.bucket, Key=check_key(key))  # S3 treats a missing key as success
 
-    def url(self, key: str, filename: str, ttl_s: int = 300) -> str:
-        return self.client.generate_presigned_url(
-            "get_object", ExpiresIn=ttl_s,
-            Params={"Bucket": self.bucket, "Key": check_key(key),
-                    "ResponseContentDisposition": f"attachment; filename*=UTF-8''{quote(filename, safe='')}"})
-
 
 def get_storage(request: Request) -> Storage:
     return make_storage(request.app.state.settings)
@@ -132,28 +107,4 @@ def get_storage(request: Request) -> Storage:
 def make_storage(s: Settings) -> Storage:
     if s.storage_backend == "s3":
         return S3Storage(s.s3_endpoint, s.s3_bucket, s.s3_key, s.s3_secret)
-    return LocalStorage(s.storage_dir, s.jwt_secret)
-
-
-router = APIRouter()
-
-
-@router.get("/api/files/{signed}")
-async def download(signed: str, request: Request, storage: Storage = Depends(get_storage)) -> Response:
-    invalid = HTTPException(403, "Lien de téléchargement invalide")
-    payload, _, sig = signed.partition(".")
-    if not isinstance(storage, LocalStorage) or not hmac.compare_digest(sig.encode(), _sign(storage.secret, payload).encode()):
-        raise invalid
-    try:
-        claims = json.loads(_unb64(payload))
-        key, filename, exp = claims["k"], claims["f"], claims["e"]
-    except (ValueError, KeyError, TypeError, AttributeError):
-        raise invalid
-    if exp <= clock.now().timestamp():
-        raise HTTPException(410, "Lien de téléchargement expiré")
-    try:
-        data = storage.get(key)
-    except (FileNotFoundError, ValueError):
-        raise HTTPException(404, "Fichier introuvable")
-    return Response(data, media_type="application/pdf",
-                    headers={"Content-Disposition": f"attachment; filename*=UTF-8''{quote(filename, safe='')}"})
+    return LocalStorage(s.storage_dir)

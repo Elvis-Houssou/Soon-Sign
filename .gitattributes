@@ -3,3 +3,6 @@
 *.jpg binary
 *.png binary
 *.ttf binary
+*.sh text eol=lf
+Caddyfile text eol=lf
+Dockerfile text eol=lf

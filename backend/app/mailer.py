@@ -107,7 +107,7 @@ class OutboxMessage:
 
 
 class Mailer:
-    platform_domain = "soonsign.ci"
+    platform_domain = "soonsign.com"
 
     async def send(self, to: str, subject: str, html: str, tenant: Tenant,
                    attachments: list[tuple[str, bytes]] = [], author: str = "") -> None:  # noqa: B006 (never mutated)

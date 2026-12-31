@@ -27,21 +27,21 @@ async def _sign_url(c, draft_doc):
 async def test_links_use_own_address_once_active(admin_login, draft_doc, client, console_session, outbox):
     c = await admin_login("lesmetis")
     first = await _claim(c, " https://Signe.Emetis.com/ ")
-    assert (first["domain"], first["status"], first["platform_host"]) == (HOST, "pending", "lesmetis.soonsign.ci")
-    assert first["record"] == {"type": "CNAME", "name": "signe", "value": "clients.soonsign.ci"}
-    assert (await _sign_url(c, draft_doc)).startswith("https://lesmetis.soonsign.ci/s/")  # nothing changes meanwhile
+    assert (first["domain"], first["status"], first["platform_host"]) == (HOST, "pending", "lesmetis.soonsign.com")
+    assert first["record"] == {"type": "CNAME", "name": "signe", "value": "clients.soonsign.com"}
+    assert (await _sign_url(c, draft_doc)).startswith("https://lesmetis.soonsign.com/s/")  # nothing changes meanwhile
     assert (await c.post(f"{URL}/check")).json()["status"] == "active"
     url = await _sign_url(c, draft_doc)
     assert url.startswith(f"https://{HOST}/s/")
     api = f"/api/sign/{url.rsplit('/', 1)[1]}"
     assert (await client.get("/api/tenant", headers={"Host": f"{HOST}:443"})).json()["slug"] == "lesmetis"
     assert (await client.get(api, headers={"Host": HOST})).status_code == 200
-    assert (await client.get(api, headers={"Host": "lesmetis.soonsign.ci"})).status_code == 200  # both keep working
+    assert (await client.get(api, headers={"Host": "lesmetis.soonsign.com"})).status_code == 200  # both keep working
     async with console_session() as s:
         await s.execute(update(Tenant).where(Tenant.id == c.tenant.id).values(plan="starter"))
     assert (await client.get(api, headers={"Host": HOST})).status_code == 200  # downgraded: links already sent still open
     assert (await c.post("/api/auth/forgot", json={"email": c.user.email})).status_code == 204
-    assert "https://lesmetis.soonsign.ci/" in outbox[-1].html
+    assert "https://lesmetis.soonsign.com/" in outbox[-1].html
     assert (await c.post(URL, json={"domain": "a.b.ci"})).status_code == 403
 
 
@@ -56,7 +56,7 @@ async def test_remove(admin_login, client):
 
 
 @pytest.mark.parametrize("domain", ["", "emetis", "emetis.com", "emetis.co.ci", "www.emetis.com", "a b.emetis.com",
-                                    "signe.emetis.com:80", "signe.soonsign.ci", "soonsign.ci", "1.2.3.4", "-x.emetis.com",
+                                    "signe.emetis.com:80", "signe.soonsign.com", "soonsign.com", "1.2.3.4", "-x.emetis.com",
                                     "emetis.localhost"])
 async def test_invalid_address(admin_login, domain):
     assert (await (await admin_login("lesmetis")).post(URL, json={"domain": domain})).status_code == 422

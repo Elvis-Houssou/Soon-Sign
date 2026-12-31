@@ -18,7 +18,7 @@ from app.storage import LocalStorage, get_storage
 
 @pytest.fixture(autouse=True)
 def storage(app, tmp_path):
-    s = LocalStorage(tmp_path, "secret")
+    s = LocalStorage(tmp_path)
     app.dependency_overrides[get_storage] = lambda: s
     return s
 
@@ -211,7 +211,7 @@ async def test_reorder_after_rolled_back_attempt(app, member_login, fixture_byte
             super().put(key, data, content_type)
             raise RuntimeError("panne après écriture")
 
-    app.dependency_overrides[get_storage] = lambda: FailsAfterPut(storage.root, storage.secret)
+    app.dependency_overrides[get_storage] = lambda: FailsAfterPut(storage.root)
     with pytest.raises(RuntimeError):
         await c.post(f"/api/documents/{d}/pages", json={"order": [1]})
     app.dependency_overrides[get_storage] = lambda: storage

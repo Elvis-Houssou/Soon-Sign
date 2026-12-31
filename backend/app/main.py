@@ -20,7 +20,6 @@ from app.routers.trial import router as trial_router
 from app.routers.vault import router as vault_router
 from app.services.convert import ConversionError
 from app.sms import make_sms, make_whatsapp
-from app.storage import router as files_router
 from app.tenancy import router as tenancy_router
 
 
@@ -70,7 +69,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     app.include_router(tenancy_router)
     app.include_router(auth_router)
-    app.include_router(files_router)
     app.include_router(branding_router)
     app.include_router(org_email_router)
     app.include_router(custom_domain_router)

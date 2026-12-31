@@ -172,3 +172,21 @@ def test_certificate_survives_unencodable_text_and_long_logs(make_signed_case):
     case["events"] = case["events"][:1] + case["events"][1:2] * 120 + case["events"][2:]
     pdf = certificate_pdf(**case)
     assert len(PdfReader(io.BytesIO(pdf)).pages) > 1
+
+
+def test_free_production_seal(tmp_path, monkeypatch, fixture_bytes):
+    """Accepted at startup, and any change after sealing is detected."""
+    from cryptography.hazmat.primitives.serialization import pkcs12
+    from app.config import Settings
+    from app.main import _check_seal
+    from app.services.seal import seal
+    from scripts.make_seal import make_p12
+    from tests.pdf_helpers import validate_first_signature
+
+    password = "mot-de-passe-du-sceau"
+    p12, path = make_p12(password, "SOON"), tmp_path / "seal.p12"
+    path.write_bytes(p12)
+    _check_seal(Settings(seal_p12_path=path, seal_p12_password=password))
+    authority = pkcs12.load_key_and_certificates(p12, password.encode())[2][0]
+    status = validate_first_signature(seal(fixture_bytes("portrait_4p.pdf"), p12=p12, password=password), trust=authority)
+    assert status.intact and status.valid and status.trusted

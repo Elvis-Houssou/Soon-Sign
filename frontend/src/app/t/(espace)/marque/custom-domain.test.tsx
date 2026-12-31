@@ -11,8 +11,8 @@ vi.mock("@/components/ui", async (orig) => ({ ...(await orig<typeof import("@/co
 
 const URL = "/api/branding/domain", host = "signe.emetis.com";
 const st = (o: Partial<DomainState> = {}): DomainState => ({ available: true, open: true, domain: null, status: "none",
-  platform_host: "emetis.soonsign.ci", suggestion: host, record: null, ...o });
-const record = { type: "CNAME", name: "signe", value: "clients.soonsign.ci" };
+  platform_host: "emetis.soonsign.com", suggestion: host, record: null, ...o });
+const record = { type: "CNAME", name: "signe", value: "clients.soonsign.com" };
 
 beforeEach(() => api.mockReset());
 
@@ -27,9 +27,9 @@ describe("adresse personnalisée", () => {
     const write = vi.fn().mockResolvedValue(undefined);
     Object.defineProperty(navigator, "clipboard", { value: { writeText: write }, configurable: true });
     await userEvent.click(await screen.findByRole("button", { name: "Copier : valeur de la ligne 1" }));
-    expect(write).toHaveBeenLastCalledWith("clients.soonsign.ci");
+    expect(write).toHaveBeenLastCalledWith("clients.soonsign.com");
     await userEvent.click(screen.getByRole("button", { name: "Copier le message pour l'informaticien" }));
-    expect(write.mock.lastCall![0]).toMatch(/zone DNS de emetis\.com[\s\S]*Type : CNAME\nNom : signe\nValeur : clients\.soonsign\.ci/);
+    expect(write.mock.lastCall![0]).toMatch(/zone DNS de emetis\.com[\s\S]*Type : CNAME\nNom : signe\nValeur : clients\.soonsign\.com/);
     await userEvent.click(screen.getByRole("button", { name: "Vérifier maintenant" }));
     expect(await screen.findByText(/a sa propre adresse/)).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Retirer cette adresse" }));

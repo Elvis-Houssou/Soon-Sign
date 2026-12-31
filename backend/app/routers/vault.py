@@ -9,7 +9,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.concurrency import run_in_threadpool
-from fastapi.responses import RedirectResponse, StreamingResponse
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, StringConstraints
 from sqlalchemy import exists, func, or_, select, text
 from sqlalchemy.exc import DBAPIError
@@ -116,12 +116,15 @@ async def download_version(
     user: User = Depends(current_user),
     session: AsyncSession = TENANT_DB,
     storage: Storage = Depends(get_storage),
-) -> RedirectResponse:
+) -> Response:
+    """Sent by the application, never by a link to the storage: the browser refuses to preview a PDF from another site."""
     version = await session.get(DocumentVersion, version_id)
     if version is None:
         raise HTTPException(404, "Version introuvable")
     doc = await visible_doc(session, user, version.document_id)
-    return RedirectResponse(storage.url(version.storage_key, _filename(doc, version.kind)), status_code=302)
+    data = await run_in_threadpool(storage.get, version.storage_key)
+    name = quote(_filename(doc, version.kind), safe="")
+    return Response(data, media_type="application/pdf", headers={"Content-Disposition": f"attachment; filename*=UTF-8''{name}"})
 
 
 # --- folders (shared within the tenant) ---

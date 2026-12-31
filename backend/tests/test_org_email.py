@@ -27,12 +27,12 @@ async def _send(c, draft_doc, outbox):
 async def test_replies_go_to_sender_then_to_organisation(admin_login, draft_doc, outbox):
     c = await admin_login("lesmetis")
     mail = await _send(c, draft_doc, outbox)
-    assert (mail.sender, mail.reply_to) == ("Soon Sign <noreply@soonsign.ci>", c.user.email)
+    assert (mail.sender, mail.reply_to) == ("Soon Sign <noreply@soonsign.com>", c.user.email)
     r = await c.put(URL, json={"email": " Contact@Cabinet-Kone.ci "})
     assert r.json() == {"available": True, "email": "contact@cabinet-kone.ci", "sending": "off", "staff": False,
-                        "platform_email": "noreply@soonsign.ci", "records": []}
+                        "platform_email": "noreply@soonsign.com", "records": []}
     mail = await _send(c, draft_doc, outbox)
-    assert (mail.sender, mail.reply_to) == ("Soon Sign <noreply@soonsign.ci>", "contact@cabinet-kone.ci")
+    assert (mail.sender, mail.reply_to) == ("Soon Sign <noreply@soonsign.com>", "contact@cabinet-kone.ci")
 
 
 async def test_sending_from_own_address_once_verified(admin_login, draft_doc, outbox):
@@ -40,13 +40,13 @@ async def test_sending_from_own_address_once_verified(admin_login, draft_doc, ou
     await c.put(URL, json={"email": "contact@cabinet-kone.ci"})
     first = (await c.post(f"{URL}/domain")).json()
     assert first["sending"] == "pending" and first["records"][0]["type"] == "TXT"
-    assert (await _send(c, draft_doc, outbox)).sender == "Soon Sign <noreply@soonsign.ci>"  # nothing blocked meanwhile
+    assert (await _send(c, draft_doc, outbox)).sender == "Soon Sign <noreply@soonsign.com>"  # nothing blocked meanwhile
     assert (await c.post(f"{URL}/domain")).json()["sending"] == "active"
     assert (await _send(c, draft_doc, outbox)).sender == "Soon Sign <contact@cabinet-kone.ci>"
     # same domain, other mailbox: still active; other domain: back to the platform sender
     assert (await c.put(URL, json={"email": "signature@cabinet-kone.ci"})).json()["sending"] == "active"
     assert (await c.put(URL, json={"email": "contact@autre.ci"})).json()["sending"] == "off"
-    assert (await _send(c, draft_doc, outbox)).sender == "Soon Sign <noreply@soonsign.ci>"
+    assert (await _send(c, draft_doc, outbox)).sender == "Soon Sign <noreply@soonsign.com>"
     assert (await c.put(URL, json={"email": ""})).json()["sending"] == "none"
 
 
@@ -55,7 +55,7 @@ async def test_each_colleague_sends_from_own_address(admin_login, console_sessio
     org = "contact@lesmetis.ci"
     assert (await c.put(URL, json={"email": org, "staff": True})).json()["staff"] is True
     mail = await _send(c, draft_doc, outbox)  # domain not validated yet: only the replies change
-    assert (mail.sender, mail.reply_to) == ("Soon Sign <noreply@soonsign.ci>", "admin@lesmetis.ci")
+    assert (mail.sender, mail.reply_to) == ("Soon Sign <noreply@soonsign.com>", "admin@lesmetis.ci")
     await c.post(f"{URL}/domain")
     await c.post(f"{URL}/domain")
     mail = await _send(c, draft_doc, outbox)
@@ -89,7 +89,7 @@ async def test_starter_has_no_organisation_email(admin_login, console_session, d
     assert (await c.put(URL, json={"email": "a@b.ci"})).status_code == 403
     assert (await c.post(f"{URL}/domain")).status_code == 403
     mail = await _send(c, draft_doc, outbox)  # downgraded: ignored without anyone cleaning up
-    assert (mail.sender, mail.reply_to) == ("Soon Sign <noreply@soonsign.ci>", c.user.email)
+    assert (mail.sender, mail.reply_to) == ("Soon Sign <noreply@soonsign.com>", c.user.email)
 
 
 async def test_public_mailbox_only_receives(admin_login):
@@ -99,7 +99,7 @@ async def test_public_mailbox_only_receives(admin_login):
 
 
 @pytest.mark.parametrize("email", ["pas-un-email", "a@b", "a,b@x.ci", "a@x.ci\nBcc: b@y.ci", "<a@x.ci>",
-                                   "noreply@soonsign.ci", "a@lesmetis.soonsign.ci"])
+                                   "noreply@soonsign.com", "a@lesmetis.soonsign.com"])
 async def test_invalid_address(admin_login, email):
     assert (await (await admin_login("lesmetis")).put(URL, json={"email": email})).status_code == 422
 
@@ -155,8 +155,8 @@ async def test_resend_payload_and_fallback(monkeypatch):
 
     monkeypatch.setattr(httpx.AsyncClient, "post", post)
     t = Tenant(app_name="Koné Sign", plan="business", org_email="contact@kone.ci", mail_domain="kone.ci", mail_verified=True)
-    await ResendMailer("cle", "soonsign.ci").send("a@x.ci", "s", "<p>h</p>", t)
-    assert ["contact@kone.ci" in sent[0]["from"], "noreply@soonsign.ci" in sent[1]["from"]] == [True, True]
+    await ResendMailer("cle", "soonsign.com").send("a@x.ci", "s", "<p>h</p>", t)
+    assert ["contact@kone.ci" in sent[0]["from"], "noreply@soonsign.com" in sent[1]["from"]] == [True, True]
     assert [m["reply_to"] for m in sent] == ["contact@kone.ci"] * 2
 
 
@@ -169,7 +169,7 @@ async def test_resend_domain_calls(monkeypatch):
         return httpx.Response(200, json={"id": "d1", "status": "verified", "records": [rec]}, request=httpx.Request(method, url))
 
     monkeypatch.setattr(httpx.AsyncClient, "request", request)
-    m = ResendMailer("cle", "soonsign.ci")
+    m = ResendMailer("cle", "soonsign.com")
     shown = [{"type": "TXT", "name": "resend._domainkey", "value": "p=x", "priority": None, "status": "pending"}]
     assert await m.domain_create("kone.ci") == ("d1", shown)
     assert await m.domain_status("d1", verify=True) == ("verified", shown)

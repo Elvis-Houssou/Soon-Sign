@@ -12,3 +12,6 @@ node_modules/
 .claude/settings.local.json
 .impeccable/hook.cache.json
 docs/
+
+# Production secrets, written on the server by deploy/configure.sh
+deploy/secrets/

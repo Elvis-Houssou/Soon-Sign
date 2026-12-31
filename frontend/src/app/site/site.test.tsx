@@ -20,14 +20,14 @@ afterEach(() => vi.unstubAllEnvs());
 
 describe("page d'accueil", () => {
   it("contenu de la maquette", () => {
-    vi.stubEnv("NEXT_PUBLIC_CONTACT_EMAIL", "contact@soonsign.ci");
+    vi.stubEnv("NEXT_PUBLIC_CONTACT_EMAIL", "contact@soonsign.com");
     render(<Site />);
     expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Faites signer vos documents, même depuis un téléphone.");
     const steps = within(screen.getByRole("list", { name: "Les trois étapes" })).getAllByRole("listitem");
     expect(steps.map((s) => s.querySelector("h3")?.textContent)).toEqual(["Scannez ou importez", "Envoyez", "Recevez le document signé"]);
     for (const p of ["Starter", "Business", "Entreprise"]) expect(screen.getByRole("heading", { name: p, level: 3 })).toBeInTheDocument();
     expect(screen.getByText("La signature électronique est-elle valable en Côte d'Ivoire ?").closest("details")).not.toBeNull();
-    expect(screen.getByRole("link", { name: "Demander une démo par email" }).getAttribute("href")).toMatch(/^mailto:contact@soonsign\.ci/);
+    expect(screen.getByRole("link", { name: "Demander une démo par email" }).getAttribute("href")).toMatch(/^mailto:contact@soonsign\.com/);
   });
 
   it("chaque offre montre qu'elle contient les précédentes", () => {

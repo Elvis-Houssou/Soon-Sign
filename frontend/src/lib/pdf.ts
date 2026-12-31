@@ -33,7 +33,7 @@ export async function renderPage(pdf: PDFDocumentProxy, n: number, canvas: HTMLC
   await task.promise.catch((e) => { if (!signal?.aborted) throw e; });
 }
 
-/** The latest version of a draft as bytes (the download route redirects to the stored file). */
+/** The latest version of a draft as bytes. */
 export async function fetchLatestPdf(docId: string): Promise<ArrayBuffer> {
   const res = await fetch(`/api/documents/${docId}`, { credentials: "same-origin" });
   const doc = (await res.json()) as { versions: { id: string }[] };

@@ -4,6 +4,7 @@ import { useState } from "react";
 import { Icon } from "@/components/Icon";
 import { PdfPage } from "@/components/PdfPage";
 import { ErrorText } from "@/components/ui";
+import { moved, useReorder } from "@/components/useReorder";
 import { api, messageOf } from "@/lib/api";
 import type { PDFDocumentProxy } from "@/lib/pdf";
 
@@ -16,11 +17,8 @@ export function StepPages({ docId, pageCount, pdf, onDone }:
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const move = (i: number, d: -1 | 1) => setPages((cur) => {
-    const next = [...cur];
-    [next[i], next[i + d]] = [next[i + d], next[i]];
-    return next;
-  });
+  const move = (from: number, to: number) => setPages((cur) => moved(cur, from, to));
+  const { box, start, dragging } = useReorder<HTMLOListElement>(move, { grid: true });
   const rotate = (i: number) => setPages((cur) => cur.map((p, k) => (k === i ? { ...p, rot: (p.rot + 90) % 360 } : p)));
   const remove = (i: number) => setPages((cur) => cur.filter((_, k) => k !== i));
 
@@ -41,25 +39,29 @@ export function StepPages({ docId, pageCount, pdf, onDone }:
   }
 
   return (
-    <div className="stack">
-      <p className="muted">Vérifiez les pages : remettez-les dans l&apos;ordre, tournez celles qui sont de travers, supprimez celles en trop.</p>
-      <ol className="pagegrid">
+    <div className="stack wiz">
+      <div className="qhead"><div><h2>Les pages sont-elles dans le bon ordre&nbsp;?</h2>
+        <p className="muted">{pageCount > 1 ? "Glissez une page pour la déplacer. Tournez celles qui sont de travers, retirez celles en trop." : "Tournez la page si elle est de travers."}</p></div></div>
+      <ol className="pagegrid" ref={box}>
         {pages.map((p, i) => (
-          <li key={p.n}>
-            <PdfPage pdf={pdf} page={p.n} width={140} rotate={p.rot} label={`Page ${p.n}`} />
-            <span className="small muted">{i + 1} / {pages.length}</span>
-            <div className="row" style={{ gap: 2 }}>
-              <button type="button" className="btn quiet" aria-label={`Monter la page ${p.n}`} disabled={i === 0} onClick={() => move(i, -1)}>↑</button>
-              <button type="button" className="btn quiet" aria-label={`Descendre la page ${p.n}`} disabled={i === pages.length - 1} onClick={() => move(i, 1)}>↓</button>
-              <button type="button" className="btn quiet" aria-label={`Pivoter la page ${p.n}`} onClick={() => rotate(i)}>↻</button>
-              <button type="button" className="btn quiet" aria-label={`Supprimer la page ${p.n}`} disabled={pages.length === 1} onClick={() => remove(i)}><Icon name="x" size={16} /></button>
+          <li key={p.n} data-key={p.n} className={dragging === String(p.n) ? "held" : undefined}>
+            {/* a finger on the page scrolls the screen: on touch screens only the handle drags */}
+            <div className="sheet" onPointerDown={(e) => { if (e.pointerType === "mouse") start(e, String(p.n)); }}>
+              <PdfPage pdf={pdf} page={p.n} width={140} rotate={p.rot} label={`Page ${p.n}`} />
+              <span className="n">{i + 1}</span>
+              {pages.length > 1 && <span className="grip" aria-hidden="true" onPointerDown={(e) => { e.stopPropagation(); start(e, String(p.n)); }}><Icon name="grip" /></span>}
+            </div>
+            <div className="acts">
+              <button type="button" className="btn quiet lt" aria-label={`Monter la page ${p.n}`} title="Avancer" disabled={i === 0} onClick={() => move(i, i - 1)}><Icon name="chevron" size={16} /></button>
+              <button type="button" className="btn quiet" aria-label={`Pivoter la page ${p.n}`} title="Tourner" onClick={() => rotate(i)}><Icon name="rotate" size={16} /></button>
+              <button type="button" className="btn quiet" aria-label={`Supprimer la page ${p.n}`} title="Retirer" disabled={pages.length === 1} onClick={() => remove(i)}><Icon name="x" size={16} /></button>
+              <button type="button" className="btn quiet rt" aria-label={`Descendre la page ${p.n}`} title="Reculer" disabled={i === pages.length - 1} onClick={() => move(i, i + 1)}><Icon name="chevron" size={16} /></button>
             </div>
           </li>
         ))}
       </ol>
-      <ErrorText>{error}</ErrorText>
       <div className="nav-btns">
-        <span />
+        <ErrorText>{error}</ErrorText>
         <button type="button" className="btn" onClick={save} disabled={pending} aria-busy={pending || undefined}>Continuer</button>
       </div>
     </div>

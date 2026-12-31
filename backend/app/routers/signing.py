@@ -1,3 +1,6 @@
+import logging
+
+import httpx
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import Response
@@ -8,12 +11,15 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app import clock
 from app.mailer import Mailer, get_mailer, render
 from app.models import Document, DocumentVersion, Event, Signer, Tenant, User
-from app.routers.documents import Mail, _audit, _commit_then_mail, _invite, watcher_emails
+from app.routers.documents import Mail, _audit, _commit_then_mail, _invite, author_of, watcher_emails
 from app.security import hash_token
 from app.services import signing, verify
 from app.services.certificate import mask_email
+from app.sms import e164, send_phone_code
 from app.storage import Storage, get_storage
 from app.tenancy import current_tenant, logo_url, TENANT_DB
+
+log = logging.getLogger(__name__)
 
 # Public routes: the signer is identified by the link token alone, inside the tenant of the Host.
 router = APIRouter(prefix="/api/sign/{token}")
@@ -93,8 +99,7 @@ async def details(request: Request, target: tuple[Signer, Document] = Depends(_r
                      "status": doc.status},
         "signer": {"full_name": signer.full_name, "email_masked": mask_email(signer.email) if signer.email else None,
                    "status": signer.status, "channel": signer.channel},
-        "verification": {"required": not verified, "method": verify.method_for(signer),
-                         "target": verify.target_masked(signer)},
+        "verification": {"required": not verified, "checks": verify.checks(signer, doc)},
         "sender": {"full_name": sender.full_name},
         "tenant": {"app_name": tenant.app_name, "color": tenant.color, "mono": tenant.mono,
                    "logo_url": logo_url(tenant)},
@@ -140,14 +145,26 @@ async def otp(request: Request, background: BackgroundTasks, target: tuple[Signe
               mailer: Mailer = Depends(get_mailer)) -> None:
     signer, doc = target
     settings = request.app.state.settings
-    if verify.method_for(signer) != "email_code":
+    methods = verify.methods_for(signer, doc)
+    if methods == ["phone_match"]:
         raise HTTPException(400, "Ce document ne nécessite pas de code")
     audit = _audit(request)
     code = await signing.request_otp(session, signer, settings, audit["ip"], audit["user_agent"])
-    html = render("otp", tenant=tenant, code=code, full_name=signer.full_name, title=doc.title,
-                  minutes=settings.otp_ttl_minutes)
-    await _commit_then_mail(session, background, mailer, tenant,
-                            [(signer.email, f"{tenant.app_name} : votre code pour ouvrir le document", html)])
+    mails: list[Mail] = []
+    if "email_code" in methods:
+        html = render("otp", tenant=tenant, code=code[:6], full_name=signer.full_name, title=doc.title,
+                      minutes=settings.otp_ttl_minutes)
+        mails.append((signer.email, f"{tenant.app_name} : votre code pour ouvrir le document", html))
+    await _commit_then_mail(session, background, mailer, tenant, mails)  # not emailed if the phone fails below
+    if methods[-1] in ("sms_code", "whatsapp_code"):
+        to, name = e164(signer.phone) or "", "SMS" if doc.phone_via == "sms" else "message WhatsApp"
+        # committed above, so counted even if the provider fails: a message costs money
+        try:
+            await send_phone_code(request, tenant, doc.phone_via, to, code[-6:], settings.otp_ttl_minutes)
+        except httpx.HTTPError:
+            log.exception("%s non envoyé au %s", name, verify.mask_phone(to))
+            raise HTTPException(502, f"Le {name} n'a pas pu partir. Réessayez dans une minute, "
+                                     "ou vérifiez votre numéro avec l'expéditeur.")
 
 
 class VerifyIn(BaseModel):
@@ -162,14 +179,14 @@ async def verify_identity(body: VerifyIn, request: Request, target: tuple[Signer
     settings = request.app.state.settings
     if not verify.required(doc):
         raise HTTPException(400, "Ce document ne nécessite pas de vérification")
-    method = verify.method_for(signer)
-    if method == "email_code":
-        await signing.check_code(session, signer, body.code, settings)
-    else:
+    methods = verify.methods_for(signer, doc)
+    if "phone_match" in methods:  # first: a right code is spent at once
         await signing.check_phone(session, signer, doc, body.phone)
-    session.add(Event(tenant_id=doc.tenant_id, document_id=doc.id, signer_id=signer.id, type="identity_verified",
-                      created_at=clock.now(), data={"method": method, "target": verify.target_masked(signer)},
-                      **_audit(request)))
+    if methods != ["phone_match"]:
+        await signing.check_code(session, signer, body.code, settings)
+    now = clock.now()  # the same for both checks: the certificate groups them by it
+    session.add_all(Event(tenant_id=doc.tenant_id, document_id=doc.id, signer_id=signer.id, type="identity_verified",
+                          created_at=now, data=check, **_audit(request)) for check in verify.checks(signer, doc))
     await session.flush()
     response = Response(status_code=204)
     response.set_cookie(verify.cookie_name(signer.id), verify.issue_cookie(settings, signer.id),
@@ -206,7 +223,7 @@ async def sign(body: signing.SignIn, request: Request, background: BackgroundTas
         for email, who in watchers:
             recipients.setdefault(email.lower(), who)
         mails += [(email, f"« {doc.title} » est signé par tous",
-                   render("completed", tenant=tenant, full_name=full_name, title=doc.title, ref=doc.ref), files)
+                   render("completed", tenant=tenant, full_name=full_name, title=doc.title, ref=doc.ref), files, author_of(sender))
                   for email, full_name in recipients.items()]
     await session.flush()
     await _commit_then_mail(session, background, mailer, tenant, mails)

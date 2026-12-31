@@ -12,8 +12,12 @@ router = APIRouter()
 RESERVED_SLUGS = {"app", "api", "console", "www", "mail", "admin"}  # platform hosts, never a tenant
 
 
+def _hostname(host: str) -> str:
+    return host.rsplit(":", 1)[0].lower()
+
+
 def _slug_from_host(host: str, platform_domain: str) -> str | None:
-    host = host.rsplit(":", 1)[0].lower()
+    host = _hostname(host)
     for suffix in (f".{platform_domain}", ".localhost"):
         slug = host.removesuffix(suffix)
         if slug != host and slug and "." not in slug and slug not in RESERVED_SLUGS:
@@ -22,11 +26,12 @@ def _slug_from_host(host: str, platform_domain: str) -> str | None:
 
 
 async def current_tenant(request: Request) -> Tenant:
-    slug = _slug_from_host(request.headers.get("host", ""), request.app.state.settings.platform_domain)
-    if slug is None:
-        raise HTTPException(404, "Espace introuvable")
+    host = request.headers.get("host", "")
+    slug = _slug_from_host(host, request.app.state.settings.platform_domain)
+    # Own address: found even while its certificate renews or after a downgrade, so links already sent keep working.
+    where = Tenant.slug == slug if slug else Tenant.custom_domain == _hostname(host)
     async for s in db.get_session(None):
-        tenant = (await s.execute(select(Tenant).where(Tenant.slug == slug))).scalar_one_or_none()
+        tenant = (await s.execute(select(Tenant).where(where))).scalar_one_or_none()
     if tenant is None:
         raise HTTPException(404, "Espace introuvable")
     if tenant.status == "suspended":

@@ -16,8 +16,9 @@ type DocMode = "approval" | "read_required" | "receipt";
 type Details = {
   document: { title: string; ref: string; page_count: number | null; expires_at: string | null; signature_level: "simple" | "advanced";
     mode: DocMode; status: string };
-  signer: { full_name: string; email_masked: string | null; status: string; channel: "email" | "link" };
-  verification: { required: boolean; method: "email_code" | "phone_match"; target: string };
+  signer: { full_name: string; email_masked: string | null; status: string; channel: "email" | "link" | "both" };
+  /** Every check must pass: two of them when the signer is reached by email and by phone. */
+  verification: { required: boolean; checks: { method: "email_code" | "sms_code" | "whatsapp_code" | "phone_match"; target: string }[] };
   sender: { full_name: string };
   tenant: Brand;
 };
@@ -281,10 +282,19 @@ function SignSheet({ d, base, read, onDone }: { d: Details; base: string; read: 
   );
 }
 
+const WAY = {
+  email_code: { by: "email", to: "par email à" }, sms_code: { by: "SMS", to: "par SMS au" },
+  whatsapp_code: { by: "WhatsApp", to: "par WhatsApp au" }, phone_match: { by: "", to: "" },
+} as const;
+
 function VerifyScreen({ d, base, onVerified }: { d: Details; base: string; onVerified: () => void }) {
-  const byPhone = d.verification.method === "phone_match";
-  const [sent, setSent] = useState(false);
-  const [value, setValue] = useState("");
+  const phone = d.verification.checks.find((c) => c.method === "phone_match");
+  const codes = d.verification.checks.filter((c) => c.method !== "phone_match");
+  const [sent, setSent] = useState(codes.length === 0);
+  const [typed, setTyped] = useState<Record<string, string>>({});
+  const value = (method: string) => typed[method] ?? "";
+  const set = (method: string, v: string) => setTyped((t) => ({ ...t, [method]: v }));
+  const ready = codes.every((c) => value(c.method).length === 6) && (!phone || value("phone_match").trim() !== "");
   const [wait, setWait] = useState(0);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -304,7 +314,8 @@ function VerifyScreen({ d, base, onVerified }: { d: Details; base: string; onVer
   }
   const sendCode = () => run(async () => { await api(`${base}/otp`, { method: "POST" }); setSent(true); setWait(60); });
   const confirm = () => run(async () => {
-    await api(`${base}/verify`, { method: "POST", json: byPhone ? { phone: value } : { code: value } });
+    await api(`${base}/verify`, { method: "POST", json: {
+      ...(codes.length > 0 && { code: codes.map((c) => value(c.method)).join("") }), ...(phone && { phone: value("phone_match") }) } });
     onVerified();
   });
 
@@ -315,32 +326,37 @@ function VerifyScreen({ d, base, onVerified }: { d: Details; base: string; onVer
         <span className="secure"><Icon name="lock" size={16} />Connexion sécurisée</span>
       </header>
       <main className="center-page" style={{ minHeight: "auto", paddingTop: 48 }}>
-        <form className="card stack verify" style={{ maxWidth: 440 }} onSubmit={(e) => { e.preventDefault(); if (byPhone || sent) confirm(); else sendCode(); }}>
+        <form className="card stack verify" style={{ maxWidth: 440 }} onSubmit={(e) => { e.preventDefault(); if (sent) confirm(); else sendCode(); }}>
           <h1 style={{ fontSize: "1.3rem" }}>Confirmez que vous êtes {d.signer.full_name}</h1>
           <p className="muted">{d.sender.full_name} vous a envoyé « {d.document.title} ». Pour le protéger, nous vérifions que ce lien
             est bien ouvert par son destinataire.</p>
-          {byPhone ? (
+          {!sent && <>
+            <p>Nous allons envoyer {codes.length > 1 ? "deux codes à 6 chiffres :" : "un code à 6 chiffres"}{codes.length === 1 && <> {WAY[codes[0].method].to} <b>{codes[0].target}</b></>}{codes.length === 1 && "."}</p>
+            {codes.length > 1 && <ul className="codes">{codes.map((c) => <li key={c.method}><Icon name={c.method === "email_code" ? "mail" : "chat"} size={18} /><span>{WAY[c.method].to} <b>{c.target}</b></span></li>)}</ul>}
+          </>}
+          {sent && codes.map((c, i) => (
+            <div key={c.method} className="field">
+              <label htmlFor={c.method}>{codes.length > 1 ? `Code reçu par ${WAY[c.method].by}` : "Code à 6 chiffres"}</label>
+              <input className="input otp-input" id={c.method} inputMode="numeric" autoComplete="one-time-code" maxLength={6} pattern="[0-9]{6}"
+                value={value(c.method)} onChange={(e) => set(c.method, e.target.value.replace(/\D/g, "").slice(0, 6))} autoFocus={i === 0} />
+              <span className="hint">Envoyé {WAY[c.method].to} {c.target}.</span>
+            </div>
+          ))}
+          {sent && phone && (
             <div className="field">
               <label htmlFor="vphone">Votre numéro de téléphone</label>
               <input className="input" id="vphone" type="tel" inputMode="tel" autoComplete="tel" maxLength={40} placeholder="07 00 00 00 00"
-                value={value} onChange={(e) => setValue(e.target.value)} autoFocus />
-              <span className="hint">Celui sur lequel vous avez reçu ce lien (il se termine par {d.verification.target.slice(-2)}).</span>
+                value={value("phone_match")} onChange={(e) => set("phone_match", e.target.value)} autoFocus={codes.length === 0} />
+              <span className="hint">Celui sur lequel vous avez reçu ce lien (il se termine par {phone.target.slice(-2)}).</span>
             </div>
-          ) : sent ? (
-            <div className="field">
-              <label htmlFor="otp">Code à 6 chiffres</label>
-              <input className="input otp-input" id="otp" inputMode="numeric" autoComplete="one-time-code" maxLength={6} pattern="[0-9]{6}"
-                value={value} onChange={(e) => setValue(e.target.value.replace(/\D/g, "").slice(0, 6))} autoFocus />
-              <span className="hint">Envoyé à {d.verification.target}.</span>
-            </div>
-          ) : <p>Nous allons envoyer un code à 6 chiffres à <b>{d.verification.target}</b>.</p>}
+          )}
           <ErrorText>{error}</ErrorText>
-          <button type="submit" className="btn" disabled={pending || (byPhone ? !value.trim() : sent && value.length !== 6)} aria-busy={pending || undefined}>
-            {byPhone || sent ? "Ouvrir le document" : "Recevoir le code"}
+          <button type="submit" className="btn" disabled={pending || (sent && !ready)} aria-busy={pending || undefined}>
+            {sent ? "Ouvrir le document" : codes.length > 1 ? "Recevoir les codes" : "Recevoir le code"}
           </button>
-          {!byPhone && sent && (
+          {sent && codes.length > 0 && (
             <button type="button" className="btn quiet small" disabled={wait > 0 || pending} onClick={sendCode}>
-              Renvoyer le code{wait > 0 ? ` (${wait} s)` : ""}
+              Renvoyer {codes.length > 1 ? "les codes" : "le code"}{wait > 0 ? ` (${wait} s)` : ""}
             </button>
           )}
         </form>

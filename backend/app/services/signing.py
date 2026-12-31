@@ -124,7 +124,8 @@ async def _validate(p: SignIn) -> tuple[str, str, bytes | None, str | None]:
 
 
 async def check_code(session: AsyncSession, signer: Signer, code: str | None, settings: Settings) -> None:
-    """Email code typed at opening; once right, it is spent (the browser keeps the proof)."""
+    """Code typed at opening (both codes one after the other when there are two); once right, it is spent (the
+    browser keeps the proof)."""
     await _locked_reader(session, signer)
     await _check_otp(session, signer, code, settings)
     signer.otp_hash = None
@@ -161,13 +162,16 @@ async def _check_otp(session: AsyncSession, signer: Signer, code: str | None, se
         signer.otp_hash = None  # otp_expires_at stays: it still drives the resend rate limit
         error = HTTPException(429, "Trop d'essais. Demandez un nouveau code.")
     else:
-        error = HTTPException(400, "Code incorrect")
+        error = HTTPException(400, "Un des deux codes est incorrect" if len(code or "") > 6 else "Code incorrect")
     await session.commit()  # the failed attempt must outlive the rollback of this error response
     raise error
 
 
 async def request_otp(session: AsyncSession, signer: Signer, settings: Settings, ip: str | None,
                       ua: str | None) -> str:
+    """Six digits for each code to send, in the order of verify.checks."""
+    from app.services.verify import checks
+
     doc = await _locked_reader(session, signer)
     if doc.signature_level != "advanced":
         raise HTTPException(400, "Ce document ne nécessite pas de code")
@@ -178,10 +182,12 @@ async def request_otp(session: AsyncSession, signer: Signer, settings: Settings,
         Event.signer_id == signer.id, Event.type == "otp_sent", Event.created_at > now - timedelta(hours=24)))).scalar_one()
     if sent_today >= OTP_MAX_PER_DAY:
         raise HTTPException(429, "Trop de codes demandés aujourd'hui. Réessayez demain.")
-    code = f"{secrets.randbelow(10**6):06d}"
+    sent = [c for c in checks(signer, doc) if c["method"] != "phone_match"]
+    code = "".join(f"{secrets.randbelow(10**6):06d}" for _ in sent)
     signer.otp_hash, signer.otp_expires_at, signer.otp_attempts = otp_hash(settings, code), now + ttl, 0
+    sent_to = {c["method"].removesuffix("_code"): c["target"] for c in sent}  # email, sms, whatsapp
     session.add(Event(tenant_id=doc.tenant_id, document_id=doc.id, signer_id=signer.id, type="otp_sent", ip=ip,
-                      user_agent=ua, created_at=now, data={"email": mask_email(signer.email or "")}))  # clock time, so the 24 h cap follows clock.now()
+                      user_agent=ua, created_at=now, data=sent_to))  # clock time, so the 24 h cap follows clock.now()
     await session.flush()
     return code
 
@@ -219,7 +225,7 @@ async def sign(session: AsyncSession, signer: Signer, payload: SignIn, ip: str |
     key = version_key(doc.tenant_id, doc.id, seq, "signed")
     sha = await run_in_threadpool(storage.put, key, pdf, "application/pdf")
     session.add(DocumentVersion(tenant_id=doc.tenant_id, document_id=doc.id, seq=seq, kind="signed", storage_key=key,
-                                sha256=sha, page_count=base.page_count, label=f"Signée par {full_name}"))
+                                sha256=sha, size_bytes=len(pdf), page_count=base.page_count, label=f"Signée par {full_name}"))
     signer.status, signer.signed_at, signer.otp_hash = "signed", now, None
     viewed = sorted(signer.pages_viewed)
     # app clock, same value as signed_at: the certificate reads every time from the events
@@ -268,7 +274,7 @@ async def _add_version(session: AsyncSession, storage: Storage, doc: Document, s
     key = version_key(doc.tenant_id, doc.id, seq, kind)
     sha = await run_in_threadpool(storage.put, key, pdf, "application/pdf")
     session.add(DocumentVersion(tenant_id=doc.tenant_id, document_id=doc.id, seq=seq, kind=kind, storage_key=key,
-                                sha256=sha, page_count=page_count, label=label))
+                                sha256=sha, size_bytes=len(pdf), page_count=page_count, label=label))
     return sha
 
 

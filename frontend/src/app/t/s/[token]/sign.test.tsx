@@ -29,7 +29,7 @@ const details = (level = "advanced", over: { mode?: string; status?: string; loc
   document: { title: "Contrat 2027", ref: "SS-1", page_count: over.locked ? null : 3, expires_at: null, signature_level: level,
     mode: over.mode ?? "approval", status: "sent" },
   signer: { full_name: "Koffi Yao", email_masked: "k••••@gmail.com", status: over.status ?? "opened", channel: "email" },
-  verification: { required: !!over.locked, method: over.locked ?? "email_code", target: over.locked === "phone_match" ? "•• •• •• 04" : "k***@gmail.com" },
+  verification: { required: !!over.locked, checks: (over.locked ?? "email_code").split("+").map((method) => ({ method, target: method === "email_code" ? "k***@gmail.com" : "•• •• •• 04" })) },
   sender: { full_name: "Aïcha Kouassi" },
   tenant: { app_name: "Les Métis", color: "#0F5C4A", mono: "LM", logo_url: null },
 });
@@ -171,6 +171,30 @@ describe("page du signataire", () => {
     expect(await screen.findAllByTestId("pdfpage")).toHaveLength(3);
   });
 
+  it("email et WhatsApp : deux codes, tapés sur le même écran", async () => {
+    let verified = false;
+    serve("advanced", { "/": () => details("advanced", verified ? {} : { locked: "email_code+whatsapp_code" }),
+      "/verify": () => { verified = true; return null; } });
+    render(<SignFlow token="tok" />);
+    await userEvent.click(await screen.findByRole("button", { name: "Recevoir les codes" }));
+    await userEvent.type(await screen.findByLabelText("Code reçu par email"), "123456");
+    expect(screen.getByRole("button", { name: "Ouvrir le document" })).toBeDisabled();
+    await userEvent.type(screen.getByLabelText("Code reçu par WhatsApp"), "654321");
+    await userEvent.click(screen.getByRole("button", { name: "Ouvrir le document" }));
+    expect(api).toHaveBeenCalledWith("/api/sign/tok/verify", { method: "POST", json: { code: "123456654321" } });
+    expect(await screen.findAllByTestId("pdfpage")).toHaveLength(3);
+  });
+
+  it("email et téléphone sans code : le code reçu et le numéro", async () => {
+    serve("advanced", { "/": () => details("advanced", { locked: "email_code+phone_match" }) });
+    render(<SignFlow token="tok" />);
+    await userEvent.click(await screen.findByRole("button", { name: "Recevoir le code" }));
+    await userEvent.type(await screen.findByLabelText("Code à 6 chiffres"), "123456");
+    await userEvent.type(screen.getByLabelText("Votre numéro de téléphone"), "0701020304");
+    await userEvent.click(screen.getByRole("button", { name: "Ouvrir le document" }));
+    expect(api).toHaveBeenCalledWith("/api/sign/tok/verify", { method: "POST", json: { code: "123456", phone: "0701020304" } });
+  });
+
   it("accusé de réception : pas de refus, signer puis lire et télécharger", async () => {
     serve("simple", {}, { mode: "receipt" });
     render(<SignFlow token="tok" />);
@@ -194,6 +218,7 @@ describe("page du signataire", () => {
     serve("simple", {}, { mode: "read_required" });
     render(<SignFlow token="tok" />);
     await screen.findAllByTestId("pdfpage");
+    await waitFor(() => expect(observed).not.toHaveLength(0)); // the pages are watched just after they appear
     expect(screen.queryByRole("button", { name: "Passer et signer" })).toBeNull();
     act(() => show(3));
     expect(screen.getByRole("button", { name: "Signer" })).toBeDisabled();

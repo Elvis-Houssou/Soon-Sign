@@ -112,7 +112,7 @@ export function Detail({ id, isAdmin }: { id: string; isAdmin: boolean }) {
                 <li key={s.id}>
                   <div>
                     <b>{s.full_name}</b>
-                    <div className="small muted">{[s.email, s.channel === "link" ? `${s.phone} (lien WhatsApp)` : null].filter(Boolean).join(" · ")}
+                    <div className="small muted">{[s.email, s.channel !== "email" ? `${s.phone} (lien WhatsApp)` : null].filter(Boolean).join(" · ")}
                       {s.role === "cc" ? " · reçoit une copie" : ""}</div>
                     {s.refuse_reason && <div className="small">Motif : « {s.refuse_reason} »</div>}
                     {s.verify_blocked && (

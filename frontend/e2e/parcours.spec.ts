@@ -25,7 +25,7 @@ test("envoyer un document, le signer sur mobile, retrouver le document signé", 
   // 2. Signataires
   await page.getByLabel("Nom").first().fill("Awa Koné");
   await page.getByLabel("Email").first().fill("awa@e2e.test");
-  await page.getByRole("radio", { name: "Simple" }).or(page.getByRole("button", { name: "Simple" })).click();
+  await page.getByText("Aucune", { exact: true }).click();
   await page.getByRole("button", { name: "Continuer" }).click();
 
   // 3. Emplacement (automatique), 4. Envoi

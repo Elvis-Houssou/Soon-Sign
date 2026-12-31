@@ -103,8 +103,9 @@ async def test_list_tenants(console_client, admin_login, make_user, sent_doc, fr
     rows = {t["slug"]: t for t in r.json()}
     assert rows["lesmetis"]["users"] == 1 and rows["lesmetis"]["sent_this_month"] == 1
     assert rows["tbl"]["users"] == 2 and rows["tbl"]["sent_this_month"] == 0
-    assert set(rows["tbl"]) == {"id", "slug", "name", "plan", "status", "users", "sent_this_month",
-                                "storage_bytes", "trial_ends_at"}
+    assert rows["tbl"]["billing"] == "late" and rows["tbl"]["price"] == 75_000 and rows["tbl"]["paid_until"] is None
+    assert rows["tbl"]["contact_email"] == "admin@tbl.ci" and not rows["tbl"]["never_activated"]
+    assert rows["lesmetis"]["last_activity"]
     frozen_time.tick(days=30)  # 7 January 2027: the December send no longer counts
     await console_client.post("/api/console/login", json={"email": "ops@soon.ci", "password": "console-mot-de-passe"})
     rows = {t["slug"]: t for t in (await console_client.get("/api/console/tenants")).json()}

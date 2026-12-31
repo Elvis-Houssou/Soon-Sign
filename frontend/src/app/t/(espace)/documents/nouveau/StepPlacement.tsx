@@ -1,6 +1,7 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { Icon } from "@/components/Icon";
 import { PdfPage } from "@/components/PdfPage";
 import type { PDFDocumentProxy } from "@/lib/pdf";
 import { COLORS, type Draft, type Field } from "./draft";
@@ -21,8 +22,14 @@ export function toField(rect: { left: number; top: number; width: number; height
 
 const PAGE_W = 520;
 
-export function StepPlacement({ initial, pdf, pageCount, onBack, onNext }:
-  { initial: Draft; pdf: PDFDocumentProxy | null; pageCount: number; onBack: () => void; onNext: (d: Draft) => void }) {
+/** Where the backend puts the signatures by itself: same numbers as backend/app/services/stamp.py::auto_zone. */
+const autoField = (i: number, count: number, page: number): Field => {
+  const w = (1 - 0.16 - 0.04 * (count - 1)) / count;
+  return { page, x: 0.08 + i * (w + 0.04), y: 0.79, w, h: 0.13 };
+};
+
+export function StepPlacement({ initial, onChange, pdf, pageCount, onBack, onNext }:
+  { initial: Draft; onChange?: (d: Draft) => void; pdf: PDFDocumentProxy | null; pageCount: number; onBack: () => void; onNext: (d: Draft) => void }) {
   const signers = initial.signers.filter((s) => s.role === "signer");
   const [placement, setPlacement] = useState(initial.placement);
   const [initials, setInitials] = useState(initial.initials_each_page);
@@ -31,9 +38,15 @@ export function StepPlacement({ initial, pdf, pageCount, onBack, onNext }:
     initial.fields[s.key] ?? { page: pageCount, x: i % 2 ? 0.54 : 0.08, y: r4(Math.max(0, 0.8 - Math.floor(i / 2) * 0.12)), w: 0.38, h: 0.1 }])));
   const box = useRef<HTMLDivElement>(null);
 
+  const manual = placement === "manual", shown = manual ? page : pageCount;
+  const done = (): Draft => ({ ...initial, placement, initials_each_page: initials,
+    fields: manual ? Object.fromEntries(signers.map((s) => [s.key, fields[s.key]])) : {} });
+  useEffect(() => { onChange?.(done()); }, [placement, initials, fields]); // eslint-disable-line react-hooks/exhaustive-deps -- kept when the user goes back
+
   const put = (key: string, f: Field) => setFields((cur) => ({ ...cur, [key]: f }));
-  const px = (f: Field) => ({ left: f.x * PAGE_W, top: f.y * pageH(), width: f.w * PAGE_W, height: f.h * pageH() });
+  const pageW = () => box.current?.getBoundingClientRect().width || PAGE_W; // narrower than PAGE_W on a phone
   const pageH = () => box.current?.getBoundingClientRect().height || PAGE_W * 1.414;
+  const px = (f: Field) => ({ left: f.x * pageW(), top: f.y * pageH(), width: f.w * pageW(), height: f.h * pageH() });
 
   function drag(e: React.PointerEvent, key: string, mode: "move" | "size") {
     const f = fields[key];
@@ -42,7 +55,7 @@ export function StepPlacement({ initial, pdf, pageCount, onBack, onNext }:
     el.setPointerCapture?.(e.pointerId);
     e.preventDefault();
     e.stopPropagation();
-    const size = { width: PAGE_W, height: pageH() };
+    const size = { width: pageW(), height: pageH() };
     const onMove = (m: PointerEvent) => {
       const dx = m.clientX - start.x, dy = m.clientY - start.y;
       put(key, toField(mode === "move"
@@ -64,59 +77,64 @@ export function StepPlacement({ initial, pdf, pageCount, onBack, onNext }:
   }
 
   return (
-    <div className="stack">
+    <div className="stack wiz">
+      <div className="qhead"><div><h2>Où mettre {signers.length > 1 ? "les signatures" : "la signature"}&nbsp;?</h2>
+        <p className="muted">Dans la plupart des cas, laissez faire : tout se place en bas de la dernière page.</p></div></div>
       <div className="place">
-        <div>
+        <div className="stack">
           <label className="radio">
-            <input type="radio" name="pl" checked={placement === "auto"} onChange={() => setPlacement("auto")}
-              aria-label="Signature automatique en bas de la dernière page" />
-            <span><b>Signature automatique en bas de la dernière page</b><br />
-              <span className="small muted">La signature et « Lu et approuvé » se placent côte à côte s&apos;il y a plusieurs signataires.</span></span>
+            <input type="radio" name="pl" checked={!manual} onChange={() => setPlacement("auto")} aria-label="Signature automatique en bas de la dernière page" />
+            <span><b>Automatique</b><span className="small muted">En bas de la dernière page{signers.length > 1 ? ", côte à côte" : ""}.</span></span>
           </label>
           <label className="radio">
-            <input type="radio" name="pl" checked={placement === "manual"} onChange={() => setPlacement("manual")} aria-label="Placer les signatures" />
-            <span><b>Placer les signatures</b><br /><span className="small muted">Glissez la zone de chaque signataire sur la page. Le coin en bas à droite la redimensionne ; les flèches du clavier la déplacent.</span></span>
+            <input type="radio" name="pl" checked={manual} onChange={() => setPlacement("manual")} aria-label="Placer les signatures" />
+            <span><b>Je choisis l&apos;endroit</b><span className="small muted">Glissez chaque cadre sur la page. Le coin en bas à droite change sa taille.</span></span>
           </label>
-          <label className="toggle"><input type="checkbox" checked={initials} onChange={(e) => setInitials(e.target.checked)} /> Paraphe sur chaque page</label>
-        </div>
-        {placement === "manual" && (
-          <div className="preview">
-            <div className="field" style={{ justifySelf: "start" }}>
-              <label htmlFor="pg">Page</label>
-              <select className="input" id="pg" value={page} onChange={(e) => setPage(Number(e.target.value))}>
-                {Array.from({ length: pageCount }, (_, i) => <option key={i} value={i + 1}>{i + 1}</option>)}
-              </select>
-            </div>
-            <div ref={box} style={{ position: "relative", width: PAGE_W, maxWidth: "100%" }}>
-              <PdfPage pdf={pdf} page={page} width={PAGE_W} label={`Page ${page} sur ${pageCount}`} />
-              {signers.map((s, i) => {
-                const f = fields[s.key];
-                if (f.page !== page) return null;
-                return (
-                  <div key={s.key} role="button" tabIndex={0} className="slot" aria-label={`Zone de signature de ${s.full_name}`}
-                    style={{ "--c": COLORS[i % COLORS.length], left: `${f.x * 100}%`, top: `${f.y * 100}%`, width: `${f.w * 100}%`, height: `${f.h * 100}%`, cursor: "move", touchAction: "none" } as React.CSSProperties}
-                    onPointerDown={(e) => drag(e, s.key, "move")} onKeyDown={(e) => key(e, s.key)}>
-                    Lu et approuvé<br />{s.full_name}
-                    <span className="grip" aria-hidden="true" onPointerDown={(e) => drag(e, s.key, "size")} />
-                  </div>
-                );
-              })}
-            </div>
-            <div className="row small">
-              {signers.map((s, i) => fields[s.key].page !== page && (
-                <button key={s.key} type="button" className="btn quiet" style={{ color: COLORS[i % COLORS.length] }}
-                  onClick={() => put(s.key, { ...fields[s.key], page })}>Amener {s.full_name} sur cette page</button>
+          {manual && (
+            <ul className="where">
+              {signers.map((s, i) => (
+                <li key={s.key} style={{ "--c": COLORS[i % COLORS.length] } as React.CSSProperties}>
+                  <i aria-hidden="true" /><b>{s.full_name}</b>
+                  {fields[s.key].page === page ? <span className="small muted">page {page}</span>
+                    : <button type="button" className="linkbtn small" aria-label={`Amener ${s.full_name} sur cette page`} onClick={() => put(s.key, { ...fields[s.key], page })}>Mettre sur la page {page}</button>}
+                </li>
               ))}
+            </ul>
+          )}
+          <label className="switch"><input type="checkbox" role="switch" aria-label="Paraphe sur chaque page" checked={initials} onChange={(e) => setInitials(e.target.checked)} />
+            <span><b>Paraphe sur chaque page</b><span className="hint">Les initiales de chacun, en bas de toutes les pages.</span></span></label>
+        </div>
+        <div className="preview">
+          {manual && pageCount > 1 && (
+            <div className="pager">
+              <button type="button" className="btn ghost lt" aria-label="Page précédente" disabled={page === 1} onClick={() => setPage(page - 1)}><Icon name="chevron" size={16} /></button>
+              <select className="input" aria-label="Page" value={page} onChange={(e) => setPage(Number(e.target.value))}>
+                {Array.from({ length: pageCount }, (_, i) => <option key={i} value={i + 1}>Page {i + 1} sur {pageCount}</option>)}
+              </select>
+              <button type="button" className="btn ghost rt" aria-label="Page suivante" disabled={page === pageCount} onClick={() => setPage(page + 1)}><Icon name="chevron" size={16} /></button>
             </div>
+          )}
+          <div ref={box} className="paper">
+            <PdfPage pdf={pdf} page={shown} width={PAGE_W} label={`Page ${shown} sur ${pageCount}`} />
+            {signers.map((s, i) => {
+              const f = manual ? fields[s.key] : autoField(i, signers.length, pageCount);
+              if (f.page !== shown) return null;
+              const style = { "--c": COLORS[i % COLORS.length], left: `${f.x * 100}%`, top: `${f.y * 100}%`, width: `${f.w * 100}%`, height: `${f.h * 100}%` } as React.CSSProperties;
+              const text = <>{initial.mode === "receipt" ? "Reçu" : "Lu et approuvé"}<br />{s.full_name}</>;
+              return manual ? (
+                <div key={s.key} role="button" tabIndex={0} className="slot free" aria-label={`Zone de signature de ${s.full_name}, flèches pour déplacer`} style={style}
+                  onPointerDown={(e) => drag(e, s.key, "move")} onKeyDown={(e) => key(e, s.key)}>
+                  {text}
+                  <span className="handle" aria-hidden="true" onPointerDown={(e) => drag(e, s.key, "size")} />
+                </div>
+              ) : <div key={s.key} className="slot" style={style}>{text}</div>;
+            })}
           </div>
-        )}
+        </div>
       </div>
       <div className="nav-btns">
         <button type="button" className="btn ghost" onClick={onBack}>Retour</button>
-        <button type="button" className="btn" onClick={() => onNext({
-          ...initial, placement, initials_each_page: initials,
-          fields: placement === "manual" ? Object.fromEntries(signers.map((s) => [s.key, fields[s.key]])) : {},
-        })}>Continuer</button>
+        <button type="button" className="btn" onClick={() => onNext(done())}>Continuer</button>
       </div>
     </div>
   );

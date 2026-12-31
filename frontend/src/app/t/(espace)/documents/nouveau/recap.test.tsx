@@ -47,7 +47,7 @@ describe("étape envoi", () => {
         { full_name: "Awa", email: "a@x.ci", phone: "+225 07", role: "signer", channel: "email", field: { page: 2, x: 0.1, y: 0.8, w: 0.3, h: 0.1 } },
         { full_name: "Copie", email: "c@x.ci", phone: null, role: "cc", channel: "email", field: null },
       ],
-      signature_level: "advanced", mode: "approval", watchers: [], placement: "manual", sequential: true, initials_each_page: false,
+      signature_level: "advanced", phone_code: false, phone_via: null, mode: "approval", watchers: [], placement: "manual", sequential: true, initials_each_page: false,
       message: "Bonjour", expires_at: null, folder_id: "f1",
     } });
     done({ id: "d1", status: "sent", signers: [

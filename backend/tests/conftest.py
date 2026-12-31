@@ -1,6 +1,7 @@
 import asyncio
 import hashlib
 import itertools
+import os
 import uuid
 from collections import namedtuple
 from contextlib import asynccontextmanager
@@ -23,7 +24,7 @@ from app.security import hash_password
 from scripts.make_dev_seal import make_p12
 from tests.test_send import send_body
 
-TEST_DB = "soonsign_test"
+TEST_DB = os.environ.get("SS_TEST_DB", "soonsign_test")  # one database per process to run files in parallel
 
 
 def _pg_dsn(url: str, database: str) -> str:

@@ -10,12 +10,13 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app import clock
+from app import clock, usage
 from app.config import Settings
 from app.mailer import Mailer, get_mailer, render
 from app.models import Tenant, User
 from app.security import (COOKIE, current_user, hash_password, hash_token, issue_session, new_link_token,
                           require_admin, verify_password)
+from app.sms import phone_states
 from app.tenancy import current_tenant, TENANT_DB
 
 router = APIRouter()
@@ -65,19 +66,33 @@ def check_invitee(email: str, full_name: str) -> None:
 
 
 def _link(settings: Settings, tenant: Tenant, path: str, token: str) -> str:
-    origin = settings.link_origin.format(slug=tenant.slug) if settings.link_origin else f"https://{tenant.slug}.{settings.platform_domain}"
+    if settings.link_origin:
+        origin = settings.link_origin.format(slug=tenant.slug)
+    elif tenant.custom_domain_ok and tenant.pro:
+        origin = f"https://{tenant.custom_domain}"
+    else:
+        origin = f"https://{tenant.slug}.{settings.platform_domain}"
     return f"{origin}/{path}/{token}"
 
 
 async def _send_quietly(mailer: Mailer, to: str, subject: str, html: str, tenant: Tenant,
-                        attachments: list[tuple[str, bytes]] = []) -> None:  # noqa: B006 (never mutated)
+                        attachments: list[tuple[str, bytes]] = [], author: str = "") -> None:  # noqa: B006 (never mutated)
     try:
-        await mailer.send(to, subject, html, tenant, attachments)
+        await mailer.send(to, subject, html, tenant, attachments, author)
     except Exception:
         log.exception("Échec d'envoi de l'email à %s", to)
+        return
+    await usage.count(tenant.id, "email")
 
 
-Mail = tuple[str, str, str] | tuple[str, str, str, list[tuple[str, bytes]]]  # to, subject, html[, attachments]
+# to, subject, html[, attachments[, author]]
+Mail = (tuple[str, str, str] | tuple[str, str, str, list[tuple[str, bytes]]]
+        | tuple[str, str, str, list[tuple[str, bytes]], str])
+
+
+def author_of(user: User) -> str:
+    """A colleague who left no longer sends nor receives replies: the organisation does."""
+    return "" if user.disabled_at else user.email
 
 
 class _Collect(Mailer):
@@ -85,7 +100,7 @@ class _Collect(Mailer):
     def __init__(self) -> None:
         self.mails: list[Mail] = []
 
-    async def send(self, to, subject, html, tenant, attachments=[]):  # noqa: B006
+    async def send(self, to, subject, html, tenant, attachments=[], author=""):  # noqa: B006
         self.mails.append((to, subject, html))
 
 
@@ -94,8 +109,8 @@ async def _commit_then_mail(session: AsyncSession, background: BackgroundTasks, 
     # Explicit commit: a link must never be emailed for a row that could still roll back, and no row lock or
     # pooled connection is held while the provider answers (background tasks run after the response).
     await session.commit()
-    for to, subject, html, *attachments in mails:
-        background.add_task(_send_quietly, mailer, to, subject, html, tenant, *attachments)
+    for to, subject, html, *rest in mails:
+        background.add_task(_send_quietly, mailer, to, subject, html, tenant, *rest)
 
 
 def invitation_mail(settings: Settings, tenant: Tenant, user: User, token: str) -> Mail:
@@ -144,8 +159,9 @@ async def logout(response: Response) -> None:
 
 
 @router.get("/api/auth/me")
-async def me(user: User = Depends(current_user)) -> dict:
-    return {"id": str(user.id), "email": user.email, "full_name": user.full_name, "role": user.role}
+async def me(request: Request, user: User = Depends(current_user), tenant: Tenant = Depends(current_tenant)) -> dict:
+    return {"id": str(user.id), "email": user.email, "full_name": user.full_name, "role": user.role,
+            **phone_states(request, tenant)}
 
 
 @router.post("/api/auth/set-password", status_code=204)

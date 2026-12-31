@@ -6,7 +6,7 @@ let path = "/coffre-fort";
 vi.mock("next/navigation", () => ({ usePathname: () => path }));
 
 const tenant = { app_name: "Les Métis Sign", color: "#0F6B4F", mono: "LM", logo_url: null };
-const me = (role: "admin" | "member") => ({ id: "1", email: "a@b.ci", full_name: "Aïcha Kouassi", role });
+const me = (role: "admin" | "member") => ({ id: "1", email: "a@b.ci", full_name: "Aïcha Kouassi", role, sms: "off" as const, whatsapp: "off" as const });
 
 describe("Shell", () => {
   it("un membre ne voit ni Équipe ni Marque", () => {

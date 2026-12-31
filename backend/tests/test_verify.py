@@ -18,7 +18,7 @@ async def test_unverified_link_shows_nothing_of_the_document(sent_doc, public_cl
     t, doc = await sent_doc(level="advanced")
     c = await public_client("lesmetis")
     d = (await c.get(f"/api/sign/{t}")).json()
-    assert d["verification"] == {"required": True, "method": "email_code", "target": "k***@x.ci"}
+    assert d["verification"] == {"required": True, "checks": [{"method": "email_code", "target": "k***@x.ci"}]}
     assert d["document"]["page_count"] is None and d["document"]["title"]
     for method, path, body in (("get", "pdf", None), ("post", "viewed", {"page": 1}), ("post", "sign", SIGN),
                                ("post", "refuse", {"reason": "pas d'accord"})):
@@ -61,7 +61,7 @@ async def test_link_signer_confirms_phone(sent_doc, public_client, outbox, typed
     t, doc = await sent_doc(level="advanced", sequential=False, recipients=[LINK])
     c = await public_client("lesmetis")
     d = (await c.get(f"/api/sign/{t}")).json()
-    assert d["verification"] == {"required": True, "method": "phone_match", "target": "•• •• •• 04"}
+    assert d["verification"] == {"required": True, "checks": [{"method": "phone_match", "target": "•• •• •• 04"}]}
     assert (await c.post(f"/api/sign/{t}/otp")).status_code == 400  # no email to send a code to
     assert (await c.post(f"/api/sign/{t}/verify", json={"phone": typed})).status_code == 204
     assert (await c.post(f"/api/sign/{t}/sign", json=SIGN)).status_code == 200

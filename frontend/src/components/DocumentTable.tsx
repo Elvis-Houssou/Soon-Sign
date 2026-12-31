@@ -71,7 +71,7 @@ export function DocumentTable({ query, empty, rowAction, refresh = 0 }:
   }
 
   if (error) return <div className="empty"><ErrorText>{error}</ErrorText></div>;
-  if (!items) return <p className="empty muted" aria-busy="true">Chargement…</p>;
+  if (!items) return <div className="skel rows" aria-busy="true"><span className="sr">Chargement…</span><i /><i /><i /><i /></div>;
   if (!items.length)
     return empty ?? (
       <div className="empty">

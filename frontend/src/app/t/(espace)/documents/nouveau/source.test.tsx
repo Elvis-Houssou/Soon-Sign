@@ -28,9 +28,11 @@ describe("étape document", () => {
     expect(screen.getByLabelText("Importer un fichier")).toHaveAttribute("accept", ".pdf,.docx,image/jpeg,image/png");
   });
 
-  it("titre obligatoire", async () => {
+  it("titre repris du nom du fichier, et obligatoire", async () => {
     render(<StepSource onCreated={vi.fn()} />);
-    await userEvent.upload(screen.getByLabelText("Importer un fichier"), new File(["%PDF"], "c.pdf", { type: "application/pdf" }));
+    await userEvent.upload(screen.getByLabelText("Importer un fichier"), new File(["%PDF"], "Contrat_bail-2027.pdf", { type: "application/pdf" }));
+    expect(screen.getByLabelText("Titre du document")).toHaveValue("Contrat bail 2027");
+    await userEvent.clear(screen.getByLabelText("Titre du document"));
     await userEvent.click(screen.getByRole("button", { name: "Continuer" }));
     expect(screen.getByRole("alert")).toHaveTextContent("Donnez un titre au document.");
     expect(api).not.toHaveBeenCalled();
@@ -42,8 +44,8 @@ describe("étape document", () => {
     const onCreated = vi.fn();
     render(<StepSource onCreated={onCreated} />);
     await userEvent.type(screen.getByLabelText("Titre du document"), "Contrat 2027");
-    await userEvent.click(screen.getByLabelText("Noir et blanc"));
     await userEvent.upload(screen.getByLabelText("Prendre en photo"), [jpg("p1.jpg"), jpg("p2.jpg")]);
+    await userEvent.click(screen.getByLabelText("Noir et blanc"));
     expect(screen.getByText("2 pages")).toBeInTheDocument();
     const btn = screen.getByRole("button", { name: "Continuer" });
     await userEvent.click(btn);

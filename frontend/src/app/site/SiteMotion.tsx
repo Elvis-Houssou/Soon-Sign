@@ -56,7 +56,9 @@ export function SiteMotion() {
         .from(q(".cert dt, .cert dd"), { autoAlpha: 0, y: 6, duration: 0.35, stagger: 0.035 }, 0.3);
 
       gsap.from(q(".wl > *"), { autoAlpha: 0, y: 28, duration: 0.8, ease: "power3.out", stagger: 0.14, scrollTrigger: inView(q(".wl")[0]) });
-      gsap.from(q(".plan"), { autoAlpha: 0, y: 52, duration: 0.9, ease: "expo.out", stagger: 0.12, scrollTrigger: inView(q(".plans")[0]) });
+      gsap.from(q(".plan"), { autoAlpha: 0, y: 52, duration: 0.9, ease: "expo.out", stagger: 0.12, clearProps: "transform", scrollTrigger: inView(q(".plans")[0]) });
+      // the plan below slides into the one above: Business contains Starter, Entreprise contains both
+      gsap.from(q(".layer"), { autoAlpha: 0, xPercent: -60, duration: 0.8, ease: "expo.out", stagger: 0.12, delay: 0.3, scrollTrigger: inView(q(".plans")[0]) });
       gsap.from(q(".faq details"), { autoAlpha: 0, y: 16, duration: 0.6, ease: "power3.out", stagger: 0.08, scrollTrigger: inView(q(".faq")[0], "top 88%") });
       gsap.from(q(".end"), { autoAlpha: 0, y: 36, scale: 0.95, duration: 1, ease: "expo.out", scrollTrigger: inView(q(".end")[0], "top 90%") });
     });
